@@ -2,13 +2,13 @@
 package catalog
 
 import (
-	"errors"
-
 	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/hacker4ofakind/lort/server/internal/refusal"
 )
 
 // ErrNotOrderable is returned for a collection without a team-managed order.
-var ErrNotOrderable = errors.New("only boards and tags can be reordered")
+var ErrNotOrderable = refusal.New("only boards and tags can be reordered")
 
 // SetOrder stores each record's position in ids (0-based) in one transaction. Records of the
 // collection that ids leaves out keep their order after the listed ones.

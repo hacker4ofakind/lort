@@ -11,6 +11,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/types"
 
+	"github.com/hacker4ofakind/lort/server/internal/refusal"
 	"github.com/hacker4ofakind/lort/server/internal/status"
 	"github.com/hacker4ofakind/lort/server/internal/trending"
 )
@@ -22,7 +23,7 @@ var (
 	ErrBadMerge  = errors.New("pick a different request to merge into")
 
 	// These two are shown to the team as they are, so they read as sentences.
-	ErrNotOnRoadmap = errors.New("That request isn't on the roadmap any more.")
+	ErrNotOnRoadmap = refusal.New("That request isn't on the roadmap any more.")
 	ErrMoved        = errors.New("Someone moved that card meanwhile.")
 )
 

@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react"
 import { ClientResponseError } from "pocketbase"
 import { addImage, removeImages, updateDraft, type DraftPatch, type SavedDraft } from "@/lib/api"
 import { referencedImages } from "@/lib/changelog"
-import { errorMessage } from "@/lib/errors"
+import { errorMessage, fieldMessage, UserError } from "@/lib/errors"
 import { pbAdmin, type Client } from "@/lib/pocketbase"
 
 export type SaveStatus = "idle" | "saving" | "saved" | "error" | "signed-out" | "conflict"
@@ -292,7 +292,7 @@ export class SaveQueue {
       const used = referencedImages(this.events.getMarkdown?.() ?? "", before)
       const unused = before.filter((n) => !used.has(n))
       if (unused.length === 0) {
-        const err = new Error(`A post can hold ${MAX_IMAGES} images.`)
+        const err = new UserError(`A post can hold ${MAX_IMAGES} images.`)
         op.reject(err)
         throw Object.assign(err, { handled: true })
       }
@@ -303,7 +303,7 @@ export class SaveQueue {
     const saved = await addImage(this.client, this.id, op.file, this.state.revision)
     const name = saved.images.find((n) => !before.includes(n))
     if (name) op.resolve(name)
-    else op.reject(new Error("The image didn't upload."))
+    else op.reject(new UserError("The image didn't upload."))
     return saved
   }
 
@@ -338,7 +338,7 @@ export class SaveQueue {
       const message = errorMessage(err)
       if (op.kind !== "patch") {
         // A file the server won't take: tell the caller, keep going with the rest.
-        op.reject(new Error(message))
+        op.reject(new UserError(message))
         const settled = this.settledState()
         this.set({ ...(settled.status === "saved" ? { status: "error" as const, message } : settled), uploading: this.hasFileOps() })
         if (this.unsent()) this.schedule(0)
@@ -358,7 +358,7 @@ export class SaveQueue {
           const key = n as keyof DraftPatch
           // The address has its own error under its field; any other refused field is kept as
           // unsaved work, so flush() and the leave prompt know about it. A newer edit replaces it.
-          if (n === "slug") fieldError.slug = fields[n]?.message ?? message
+          if (n === "slug") fieldError.slug = fieldMessage(n, fields[n])
           else if (!(key in this.pending)) {
             this.rejected = { ...this.rejected, [key]: op.patch[key] }
             this.rejectedMessage = message

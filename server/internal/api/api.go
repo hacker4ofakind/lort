@@ -2,6 +2,7 @@
 package api
 
 import (
+	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"github.com/hacker4ofakind/lort/server/internal/catalog"
 	"github.com/hacker4ofakind/lort/server/internal/changelog"
 	"github.com/hacker4ofakind/lort/server/internal/config"
+	"github.com/hacker4ofakind/lort/server/internal/refusal"
 	"github.com/hacker4ofakind/lort/server/internal/requests"
 	"github.com/hacker4ofakind/lort/server/internal/site"
 	"github.com/hacker4ofakind/lort/server/internal/status"
@@ -63,7 +65,8 @@ func Register(se *core.ServeEvent, d Deps) {
 	registerChangelog(g, team, d)
 }
 
-// fail maps service errors to friendly HTTP errors.
+// fail maps service errors to HTTP errors. Only messages written for people (refusals and the
+// cases above) reach the client; anything else is a 500 with a generic message.
 func fail(e *core.RequestEvent, err error) error {
 	var apiErr *router.ApiError
 	switch {
@@ -82,8 +85,14 @@ func fail(e *core.RequestEvent, err error) error {
 	case errors.Is(err, requests.ErrNotVoting), errors.Is(err, requests.ErrUndoGone),
 		errors.Is(err, requests.ErrBadMerge), errors.Is(err, team.ErrRemoveSelf), errors.Is(err, team.ErrLastAdmin):
 		return e.BadRequestError(err.Error(), nil)
-	default:
+	case refusal.Is(err): // a rule or a bad input, worded for the person
 		return e.BadRequestError(err.Error(), nil)
+	case errors.Is(err, sql.ErrNoRows):
+		return e.NotFoundError("That isn't here any more.", nil)
+	default:
+		// Nobody wrote words for this one (a database or disk failure). The browser gets the
+		// generic message; err stays on the ApiError, which PocketBase writes to its request log.
+		return e.InternalServerError("", err)
 	}
 }
 
