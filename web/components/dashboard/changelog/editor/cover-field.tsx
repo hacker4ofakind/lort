@@ -7,6 +7,7 @@ import { IMAGE_TYPES, imageProblem } from "@/components/dashboard/changelog/edit
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { postFileUrl } from "@/lib/changelog"
+import { errorMessage } from "@/lib/errors"
 import { cn } from "@/lib/utils"
 
 /** The cover: a dropzone, or the image with Replace and Remove. */
@@ -38,7 +39,7 @@ export function CoverField({
     try {
       await onSet(file)
     } catch (err) {
-      if (err instanceof Error && err.message !== "Discarded.") toast(err.message)
+      if (err instanceof Error && err.message !== "Discarded.") toast(errorMessage(err))
     } finally {
       setBusy(false)
     }

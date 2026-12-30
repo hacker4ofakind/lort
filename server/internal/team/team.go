@@ -10,6 +10,8 @@ import (
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/security"
+
+	"github.com/hacker4ofakind/lort/server/internal/refusal"
 )
 
 var (
@@ -221,14 +223,14 @@ func SetBanned(app core.App, userID string, banned bool) error {
 		return err
 	}
 	if u.GetBool("isAdmin") && banned {
-		return errors.New("admins can't be banned")
+		return refusal.New("admins can't be banned")
 	}
 	u.Set("banned", banned)
 	return app.Save(u)
 }
 
 // ErrBadEmail is returned for an address that can't be an email.
-var ErrBadEmail = errors.New("enter an email address like name@example.com")
+var ErrBadEmail = refusal.New("enter an email address like name@example.com")
 
 // UserByEmail returns the board user with this email, creating an unverified account with a
 // random password when there is none. The team uses it to post a request for someone; that

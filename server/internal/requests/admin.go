@@ -1,16 +1,16 @@
 package requests
 
 import (
-	"errors"
-
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/hacker4ofakind/lort/server/internal/refusal"
 )
 
 var (
-	ErrNoBoard       = errors.New("pick a board")
-	ErrLastBoard     = errors.New("a board needs somewhere to live, so keep at least one")
-	ErrBoardNotEmpty = errors.New("move this board's requests to another board first")
+	ErrNoBoard       = refusal.New("pick a board")
+	ErrLastBoard     = refusal.New("a board needs somewhere to live, so keep at least one")
+	ErrBoardNotEmpty = refusal.New("move this board's requests to another board first")
 )
 
 // MoveBoard moves a request to another board and notes it on the timeline.

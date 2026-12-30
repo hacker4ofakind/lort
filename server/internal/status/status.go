@@ -1,7 +1,7 @@
 // Package status holds Lort's request statuses and the triage rules between them.
 package status
 
-import "fmt"
+import "github.com/hacker4ofakind/lort/server/internal/refusal"
 
 type Status string
 
@@ -53,7 +53,7 @@ func Valid(s Status) bool {
 func Next(from Status, action Action) (Status, error) {
 	to, ok := actions[from][action]
 	if !ok {
-		return "", fmt.Errorf("%q is not available for a %s request", action, from)
+		return "", refusal.Newf("%q is not available for a %s request", action, from)
 	}
 	return to, nil
 }
@@ -65,7 +65,7 @@ func Ship(from Status) error {
 	case Pending, Reviewing, Planned, Progress:
 		return nil
 	}
-	return fmt.Errorf("a %s request can't be marked as shipped", from)
+	return refusal.Newf("a %s request can't be marked as shipped", from)
 }
 
 // OnRoadmap reports whether a status is shown on the roadmap.
@@ -89,10 +89,10 @@ func RoadmapChange(from, to Status) string {
 // bar keeps its own, narrower table (Next); only the board moves freely.
 func RoadmapMove(from, to Status) error {
 	if !OnRoadmap(from) || !OnRoadmap(to) {
-		return fmt.Errorf("the roadmap only moves cards between Planned, In progress and Completed")
+		return refusal.New("the roadmap only moves cards between Planned, In progress and Completed")
 	}
 	if from == to {
-		return fmt.Errorf("that card is already in %s", to)
+		return refusal.Newf("that card is already in %s", to)
 	}
 	return nil
 }

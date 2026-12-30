@@ -11,6 +11,7 @@ import { FormatMenu, linkAllowed } from "@/components/dashboard/changelog/editor
 import { dropForeignImages, IMAGE_TYPES, imageProblem } from "@/components/dashboard/changelog/editor/images"
 import { SlashCommand } from "@/components/dashboard/changelog/editor/slash-menu"
 import { postFileUrl } from "@/lib/changelog"
+import { errorMessage } from "@/lib/errors"
 import { PROSE } from "@/lib/prose"
 import { cn } from "@/lib/utils"
 
@@ -157,7 +158,7 @@ export function BodyEditor({ postId, markdown, version, editable, onChange, uplo
       // Alt text is the natural next step: the toolbar's field mounts focused.
       setAltFocus((n) => n + 1)
     } catch (err) {
-      if (err instanceof Error && err.message !== "Discarded.") toast(err.message)
+      if (err instanceof Error && err.message !== "Discarded.") toast(errorMessage(err))
     }
   }
 

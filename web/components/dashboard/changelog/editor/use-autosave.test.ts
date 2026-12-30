@@ -148,7 +148,7 @@ describe("useAutosave: errors", () => {
     await tick(10)
     expect(updateDraft).toHaveBeenLastCalledWith({ title: "Dark mode" }, 0)
     expect(result.current.status).toBe("error")
-    expect(result.current.message).toBe("Must be no more than 100000 character(s).")
+    expect(result.current.message).toBe("Keep the text to 100,000 characters or fewer.")
     expect(result.current.dirty()).toBe(true)
     let ok: boolean | undefined
     await act(async () => {
@@ -268,9 +268,10 @@ describe("useAutosave: uploads", () => {
     expect(removeImages).toHaveBeenCalledWith(["i29.png"], 0)
   })
   describe("while the server has refused the body", () => {
-    const TOO_LONG = "Must be no more than 100000 character(s)."
+    const SERVER_SAYS = "Must be no more than 100000 character(s)."
+    const TOO_LONG = "Keep the text to 100,000 characters or fewer."
     const refuseBody = async (result: { current: ReturnType<typeof useAutosave> }) => {
-      updateDraft.mockRejectedValueOnce(fail(400, { body: { message: TOO_LONG } }))
+      updateDraft.mockRejectedValueOnce(fail(400, { body: { message: SERVER_SAYS } }))
       act(() => result.current.save({ body: "way too long" }, { now: true }))
       await tick(10)
       expect(result.current.status).toBe("error")

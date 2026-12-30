@@ -57,7 +57,39 @@ Run `./setup.sh` and type `localhost` as the address. Lort will run at http://lo
 
 ## Development
 
-The Go server is in `server/` and the Next.js app in `web/` (pnpm only).
+The Go server is in `server/` and the Next.js app in `web/` (pnpm only). You need Go, Node and pnpm; you don't need Docker.
+
+### Run it by hand
+
+Run the two servers side by side, without a Docker build. Go serves the board on port 4052 and proxies every page to Next on port 3000, so always browse http://localhost:4052, not :3000.
+
+In one terminal, start Next with hot reload:
+
+```bash
+cd web
+pnpm install
+pnpm dev
+```
+
+In a second terminal, start the Go server. `LORT_ADMIN_EMAIL` and `LORT_ADMIN_PASSWORD` create your admin account the first time it runs, so use any values you like.
+
+```bash
+cd server
+LORT_ADMIN_EMAIL=admin@lort.test LORT_ADMIN_PASSWORD=correcthorse-dev go run .
+```
+
+In PowerShell:
+
+```powershell
+cd server
+$env:LORT_ADMIN_EMAIL = "admin@lort.test"; $env:LORT_ADMIN_PASSWORD = "correcthorse-dev"; go run .
+```
+
+Open http://localhost:4052 for the board and http://localhost:4052/dashboard to sign in. Edits under `web/` show up straight away. Restart `go run .` after you change anything under `server/`.
+
+The database lives in `server/pb_data` (git-ignored). To start again from nothing, stop the Go server and delete that folder. The admin variables only matter on a fresh database, and a dev run needs no `.env` or encryption key. Add `LORT_PB_ADMIN=1` to also open PocketBase's own admin at http://localhost:4052/_/.
+
+### Tests
 
 ```bash
 cd server && go test ./...

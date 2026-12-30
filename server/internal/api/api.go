@@ -2,11 +2,13 @@
 package api
 
 import (
+	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
+	validation "github.com/pocketbase/ozzo-validation/v4"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/router"
@@ -14,6 +16,7 @@ import (
 	"github.com/hacker4ofakind/lort/server/internal/catalog"
 	"github.com/hacker4ofakind/lort/server/internal/changelog"
 	"github.com/hacker4ofakind/lort/server/internal/config"
+	"github.com/hacker4ofakind/lort/server/internal/refusal"
 	"github.com/hacker4ofakind/lort/server/internal/requests"
 	"github.com/hacker4ofakind/lort/server/internal/site"
 	"github.com/hacker4ofakind/lort/server/internal/status"
@@ -63,9 +66,12 @@ func Register(se *core.ServeEvent, d Deps) {
 	registerChangelog(g, team, d)
 }
 
-// fail maps service errors to friendly HTTP errors.
+// fail maps service errors to HTTP errors. Only messages written for people (refusals and the
+// cases above) reach the client; anything else is a 500 with a generic message.
 func fail(e *core.RequestEvent, err error) error {
 	var apiErr *router.ApiError
+	var refused *refusal.Error
+	var invalid validation.Errors
 	switch {
 	case errors.As(err, &apiErr): // raised by a hook, already an HTTP error
 		return apiErr
@@ -82,8 +88,17 @@ func fail(e *core.RequestEvent, err error) error {
 	case errors.Is(err, requests.ErrNotVoting), errors.Is(err, requests.ErrUndoGone),
 		errors.Is(err, requests.ErrBadMerge), errors.Is(err, team.ErrRemoveSelf), errors.Is(err, team.ErrLastAdmin):
 		return e.BadRequestError(err.Error(), nil)
+	case errors.As(err, &refused): // a rule or a bad input, worded for the person
+		// Only the refusal's own words; err keeps any context around them for the log.
+		return e.BadRequestError(refused.Error(), err)
+	case errors.As(err, &invalid): // PocketBase refused a field; it goes back by name and code
+		return e.BadRequestError("", invalid)
+	case errors.Is(err, sql.ErrNoRows):
+		return e.NotFoundError("That isn't here any more.", nil)
 	default:
-		return e.BadRequestError(err.Error(), nil)
+		// Nobody wrote words for this one (a database or disk failure). The browser gets the
+		// generic message; err stays on the ApiError, which PocketBase writes to its request log.
+		return e.InternalServerError("", err)
 	}
 }
 

@@ -19,6 +19,7 @@ import { Toggle } from "@/components/ui/toggle"
 import { similar } from "@/lib/api"
 import { useUser } from "@/lib/auth"
 import type { Ref } from "@/lib/config"
+import { UserError } from "@/lib/errors"
 import { pb } from "@/lib/pocketbase"
 import { keys } from "@/lib/query"
 import { useDebounced } from "@/lib/use-debounced"
@@ -122,10 +123,10 @@ function SuggestForm({
   const matches = useQuery({ queryKey: keys.similar(q), queryFn: () => similar(pb, q), enabled: q.length >= 3 })
 
   const submit = async ({ text, images, visibility }: ComposerValue) => {
-    if (title.trim().length < 3) throw new Error("Give your idea a title of at least 3 characters.")
-    if (!board) throw new Error("Pick a board for your idea.")
+    if (title.trim().length < 3) throw new UserError("Give your idea a title of at least 3 characters.")
+    if (!board) throw new UserError("Pick a board for your idea.")
     if (team && onBehalf.trim() && !EMAIL.test(onBehalf.trim())) {
-      throw new Error("Enter the email of the person you're posting for, like name@example.com.")
+      throw new UserError("Enter the email of the person you're posting for, like name@example.com.")
     }
     const rec = await pb
       .collection("requests")

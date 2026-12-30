@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { ClientResponseError } from "pocketbase"
 import { describe, expect, it, vi } from "vitest"
 import { addImages, Composer, MAX_IMAGE_BYTES } from "@/components/lort/composer"
 import { filterSummary } from "@/components/lort/filter-menu"
@@ -79,7 +80,7 @@ describe("Composer", () => {
     expect(field).toHaveAttribute("readonly")
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled()
 
-    fail(new Error("Your account can't post on this board."))
+    fail(new ClientResponseError({ status: 403, response: { message: "Your account can't post on this board." } }))
     expect(await screen.findByRole("alert")).toHaveTextContent("Your account can't post on this board.")
     expect(field).toHaveValue("Same on iOS")
 
@@ -87,6 +88,22 @@ describe("Composer", () => {
     finish()
     await vi.waitFor(() => expect(field).toHaveValue(""))
     expect(onSubmit).toHaveBeenLastCalledWith({ text: "Same on iOS", images: [], visibility: "public" })
+  })
+
+  it("explains a failed send in plain words, whatever the server answered", async () => {
+    const onSubmit = vi.fn().mockRejectedValueOnce(
+      new ClientResponseError({ status: 400, response: { message: "Failed to create record.", data: {} } })
+    )
+    render(<Composer onSubmit={onSubmit} />)
+    await userEvent.type(screen.getByRole("textbox", { name: "Comment" }), "Same on iOS")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent("That didn't send. Your text is still here, so try again.")
+
+    onSubmit.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("Couldn't reach the board. Check your connection and try again.")
+    )
   })
 
   it("offers internal notes only to admins", async () => {

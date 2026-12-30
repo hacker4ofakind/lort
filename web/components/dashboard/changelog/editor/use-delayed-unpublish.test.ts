@@ -96,7 +96,7 @@ describe("useDelayedUnpublish", () => {
     await tick(10_000)
     expect(handlers.onRestore).toHaveBeenCalled()
     expect(autosave.discard).toHaveBeenCalled()
-    expect(toast).toHaveBeenCalledWith("Couldn't unpublish “Dark mode”. Boom.")
+    expect(toast).toHaveBeenCalledWith("Couldn't unpublish “Dark mode”. Something went wrong on our end. Try again in a moment.")
     expect(result.current.pending).toBe(false)
   })
 })
