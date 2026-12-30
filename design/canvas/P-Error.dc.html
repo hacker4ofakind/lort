@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Page crash</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/lort/tokens.css">
+<link rel="stylesheet" href="ds/lort/components/bundle.css">
+<script src="ds/lort/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&amp;family=Figtree:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.er-caption{font-size:12px;font-weight:700;color:var(--muted);text-align:center}
+.er-state{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center;max-width:384px}
+</style>
+</helmet>
+<div data-theme="dark" style="min-height: 900px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 120px; background: var(--ground); color: var(--ink); font-family: var(--font-sans); padding: 80px 16px; box-sizing: border-box">
+  <div class="er-state">
+    <span class="er-caption">1 · A page crashes while rendering</span>
+    <div>
+      <h1 class="title" style="margin: 0; font-size: 20px; line-height: 26px">This page hit a problem</h1>
+      <p style="margin: 8px 0 0; font-size: 14px; line-height: 21px; color: var(--muted)">Nothing you did caused it. Try again, or reload the page if it keeps happening.</p>
+    </div>
+    <x-import component-from-global-scope="Lort.Button" variant="secondary">Try again</x-import>
+  </div>
+  <div class="er-state">
+    <span class="er-caption">2 · The whole app crashes (no owner branding)</span>
+    <div>
+      <h1 class="title" style="margin: 0; font-size: 20px; line-height: 26px">Something went wrong</h1>
+      <p style="margin: 8px 0 0; font-size: 14px; line-height: 21px; color: var(--muted)">Nothing you did caused it. Try again, or reload the page if it keeps happening.</p>
+    </div>
+    <x-import component-from-global-scope="Lort.Button" variant="secondary">Try again</x-import>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

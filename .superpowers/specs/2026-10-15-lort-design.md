@@ -423,6 +423,9 @@ whisper.cpp with the q5 quantised large-v3-turbo model. The model downloads to `
 
 ## 11. Errors
 
+- The browser never shows raw server or browser text. Every failure goes through `errorMessage()` (`web/lib/errors.ts`), which gives a short sentence for the status or refused field and lets through only messages written for people.
+- The server sends a refusal's own words (the `refusal` package) as a 400, refused fields as a 400 with their codes, and anything unexpected as a generic 500 with the cause in the request log.
+- A page that crashes while rendering shows a sentence and a "Try again" button, never the error (canvas `P-Error`).
 - 429s show a friendly toast with when to try again.
 - Failed jobs land in the delivery log (webhooks) or fire `email.failed` (email); the dashboard shows a banner if email has failed 5 times in an hour.
 - Whisper failure: inline error under the mic, typed text untouched.
