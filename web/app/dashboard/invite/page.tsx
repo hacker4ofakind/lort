@@ -48,7 +48,7 @@ function InviteForm() {
       await qc.invalidateQueries()
       router.replace("/dashboard/requests")
     } catch (err) {
-      setError(errorMessage(err, "That invite has expired. Ask for a new one."))
+      setError(errorMessage(err, "We couldn't set up your account. Please try again."))
     } finally {
       setPending(false)
     }

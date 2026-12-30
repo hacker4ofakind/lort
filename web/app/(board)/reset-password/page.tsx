@@ -37,7 +37,7 @@ function ResetPassword() {
       await pb.collection("users").confirmPasswordReset(token, password, confirm)
       setDone(true)
     } catch (err) {
-      setError(errorMessage(err, "That link has expired. Ask the team for a new one."))
+      setError(errorMessage(err, "We couldn't save your new password. Please try again."))
     } finally {
       setPending(false)
     }
