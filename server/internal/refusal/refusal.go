@@ -5,7 +5,6 @@
 package refusal
 
 import (
-	"errors"
 	"fmt"
 )
 
@@ -19,9 +18,3 @@ func New(msg string) error { return &Error{msg} }
 
 // Newf is New with fmt.Sprintf formatting.
 func Newf(format string, args ...any) error { return &Error{fmt.Sprintf(format, args...)} }
-
-// Is reports whether err is, or wraps, a refusal.
-func Is(err error) bool {
-	var r *Error
-	return errors.As(err, &r)
-}

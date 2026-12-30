@@ -204,3 +204,19 @@ describe("error kinds", () => {
     expect(isAuthError(err(500))).toBe(false)
   })
 })
+
+describe("odd server answers", () => {
+  const answer = (response: object) => new ClientResponseError({ status: 400, response })
+
+  it("never shows a file path or a system error", () => {
+    for (const message of ["open /pb_data/data.db: permission denied", "write C:\\lort\\pb_data: no space left on device"]) {
+      expect(errorMessage(answer({ message }), "Try again.")).toBe("Try again.")
+    }
+  })
+
+  it("skips field entries that say nothing, and survives values that aren't text", () => {
+    const data = { expand: {}, meta: { message: 42 }, title: { code: "validation_required" } }
+    expect(errorMessage(answer({ data }))).toBe("Fill in the title.")
+    expect(errorMessage(answer({ data: { meta: { message: { a: 1 } } } }), "Try again.")).toBe("Try again.")
+  })
+})

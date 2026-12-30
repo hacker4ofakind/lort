@@ -86,3 +86,25 @@ func TestBanErrorsOverHTTP(t *testing.T) {
 		Body: strings.NewReader(`{"banned":true}`), ExpectedStatus: 400,
 		ExpectedContent: []string{"Admins can't be banned."}})
 }
+
+// Context a service adds around a refusal is for the log, not the person.
+func TestFailSendsOnlyTheRefusalsWords(t *testing.T) {
+	for _, err := range []error{
+		fmt.Errorf("moving r1: %w", refusal.New("pick a board")),
+		errors.Join(refusal.New("pick a board"), errors.New("open /pb_data/data.db: permission denied")),
+	} {
+		ae := apiError(t, err)
+		if ae.Status != http.StatusBadRequest || ae.Message != "Pick a board." {
+			t.Errorf("%v: got %d %q, want 400 \"Pick a board.\"", err, ae.Status, ae.Message)
+		}
+	}
+}
+
+// The handler's "@" check lets this through to PocketBase's email validator.
+func TestInviteWithABadAddressIsAFieldErrorNotA500(t *testing.T) {
+	f := newFixture(t)
+	f.run(t, tests.ApiScenario{Method: http.MethodPost, URL: "/api/lort/team/invite",
+		Headers: map[string]string{"Authorization": testutil.Token(t, f.su)},
+		Body:    strings.NewReader(`{"email":"name@"}`), ExpectedStatus: 400,
+		ExpectedContent: []string{`"email":{"code":"validation_is_email"`}})
+}

@@ -55,11 +55,14 @@ const STOCK = [
 const TECHNICAL =
   /\b(sql|sqlite|database|constraint|panic|stack ?trace|exception|undefined|nil|null|runtime error|errno|econn\w*|enotfound|etimedout|typeerror|syntaxerror|referenceerror|rangeerror|json|unexpected token|raw error|no such (table|column))\b|0x[0-9a-f]{4,}|[{}<>]|\bat \S+:\d+/i
 
+/** A file path or an operating system's complaint. */
+const SYSTEM = /(^|[\s"'(])([a-z]:\\|\/[\w.-]+\/)|permission denied|no space left|no such file/i
+
 /** A server's message is usable when a person could read it and act on it. */
 function usable(message: unknown): message is string {
   if (typeof message !== "string") return false
   const m = message.trim()
-  return m.length > 0 && m.length <= 200 && !STOCK.some((re) => re.test(m)) && !TECHNICAL.test(m)
+  return m.length > 0 && m.length <= 200 && !STOCK.some((re) => re.test(m)) && !TECHNICAL.test(m) && !SYSTEM.test(m)
 }
 
 const offline = () => typeof navigator !== "undefined" && navigator.onLine === false
@@ -86,6 +89,7 @@ const LABELS: Record<string, string> = {
   token: "link",
 }
 
+const text = (value: unknown) => (typeof value === "string" ? value : "")
 const the = (field: string) => (LABELS[field] ? `the ${LABELS[field]}` : "this field")
 const count = (n: number) => n.toLocaleString("en-US")
 
@@ -99,9 +103,9 @@ function size(bytes: number) {
  * validator's voice ("Value must be unique."); a message Lort wrote itself (the post address) is
  * kept as it is. Anything unrecognised and unreadable becomes "Check the title and try again."
  */
-export function fieldMessage(field: string, problem: { code?: string; message?: string } | undefined): string {
-  const code = problem?.code ?? ""
-  const message = problem?.message ?? ""
+export function fieldMessage(field: string, problem: { code?: unknown; message?: unknown } | undefined): string {
+  const code = text(problem?.code)
+  const message = text(problem?.message)
   const is = (...codes: string[]) => codes.includes(code)
   const nums = (message.match(/\d+/g) ?? []).map(Number)
 
@@ -141,7 +145,9 @@ function refusedField(err: ClientResponseError): string | undefined {
   const data = err.response?.data
   if (!data || typeof data !== "object") return undefined
   for (const [field, problem] of Object.entries(data as Record<string, unknown>)) {
-    if (problem && typeof problem === "object") return fieldMessage(field, problem as { code?: string; message?: string })
+    // Entries with neither a code nor a message say nothing; a later one might.
+    const { code, message } = (problem ?? {}) as { code?: unknown; message?: unknown }
+    if (text(code) || text(message)) return fieldMessage(field, { code, message })
   }
   return undefined
 }
