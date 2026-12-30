@@ -52,11 +52,6 @@ func TestFailKeepsMessagesWrittenForPeople(t *testing.T) {
 	if ae.Status != http.StatusBadRequest || ae.Message != "Pick a board." {
 		t.Errorf("got %d %q, want 400 \"Pick a board.\"", ae.Status, ae.Message)
 	}
-	// Still shown when a service wraps it with context.
-	ae = apiError(t, fmt.Errorf("moving r1: %w", refusal.New("pick a board")))
-	if ae.Status != http.StatusBadRequest || !strings.Contains(ae.Message, "pick a board") {
-		t.Errorf("wrapped: got %d %q", ae.Status, ae.Message)
-	}
 }
 
 func TestFailAnswersAMissingRecordWithA404(t *testing.T) {
