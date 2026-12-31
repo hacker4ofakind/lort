@@ -52,6 +52,7 @@ type Host struct {
 	Prompt Prompter
 	Net    Net
 	Admin  Admin
+	Mail   MailCheck
 }
 
 // Options are the facts the wrapper script found on the host.
@@ -91,12 +92,12 @@ func Run(ctx context.Context, h Host, o Options) error {
 	if err != nil {
 		return err
 	}
-	if key == "" {
-		if has, err := dataExists(o.DataDir); err != nil {
-			return err
-		} else if has {
-			return errNoKeyForData(scriptName(o))
-		}
+	hasData, err := dataExists(o.DataDir)
+	if err != nil {
+		return err
+	}
+	if key == "" && hasData {
+		return errNoKeyForData(scriptName(o))
 	}
 
 	addr, err := askAddress(ctx, h, saved)
@@ -108,12 +109,17 @@ func Run(ctx context.Context, h Host, o Options) error {
 		mode = ModeHTTPS
 	}
 
+	email, err := askEmailSetup(ctx, h, saved, addr.host, hasData)
+	if err != nil {
+		return err
+	}
+
 	if key == "" {
 		if key, err = newKey(); err != nil {
 			return err
 		}
 	}
-	if err := writeEnv(envPath, o.Workdir, saved, addr, mode, key); err != nil {
+	if err := writeEnv(envPath, o.Workdir, saved, addr, mode, key, email); err != nil {
 		return err
 	}
 	p.Say("Saved your answers to .env.")

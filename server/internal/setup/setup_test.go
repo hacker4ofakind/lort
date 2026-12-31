@@ -96,7 +96,7 @@ func TestPasswordRules(t *testing.T) {
 }
 
 func TestFirstRunHTTPS(t *testing.T) {
-	f := newFixture(t, answers("https://feedback.driftnote.app/", "luk@driftnote.app", "pass word $HOME \"#", "pass word $HOME \"#"))
+	f := newFixture(t, answers("https://feedback.driftnote.app/", "", "luk@driftnote.app", "pass word $HOME \"#", "pass word $HOME \"#"))
 	if err := f.run(); err != nil {
 		t.Fatalf("%v\n%s", err, f.prompt.out.String())
 	}
@@ -130,7 +130,7 @@ func TestFirstRunHTTPS(t *testing.T) {
 }
 
 func TestTakenPortsPickProxyMode(t *testing.T) {
-	f := newFixture(t, answers("feedback.driftnote.app", "luk@driftnote.app", "correcthorse", "correcthorse"))
+	f := newFixture(t, answers("feedback.driftnote.app", "", "luk@driftnote.app", "correcthorse", "correcthorse"))
 	f.opts.PortsFree = false
 	if err := f.run(); err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestTakenPortsPickProxyMode(t *testing.T) {
 }
 
 func TestLocalTryOut(t *testing.T) {
-	f := newFixture(t, answers("localhost", "me@example.test", "correcthorse", "correcthorse"))
+	f := newFixture(t, answers("localhost", "", "me@example.test", "correcthorse", "correcthorse"))
 	if err := f.run(); err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestExistingDataWithoutAKeyStops(t *testing.T) {
 }
 
 func TestEmptyVolumeIsFine(t *testing.T) {
-	f := newFixture(t, answers("localhost", "me@example.test", "correcthorse", "correcthorse"))
+	f := newFixture(t, answers("localhost", "", "me@example.test", "correcthorse", "correcthorse"))
 	_ = os.MkdirAll(f.data, 0o700) // an aborted run left the folder, no database
 	if err := f.run(); err != nil {
 		t.Fatal(err)
@@ -225,7 +225,7 @@ func TestEmptyVolumeIsFine(t *testing.T) {
 }
 
 func TestEnvIsWrittenBeforeTheAdmin(t *testing.T) {
-	f := newFixture(t, answers("localhost", "me@example.test", "correcthorse", "correcthorse"))
+	f := newFixture(t, answers("localhost", "", "me@example.test", "correcthorse", "correcthorse"))
 	if err := f.run(); err != nil {
 		t.Fatal(err) // the fake Create fails if the key isn't on disk yet
 	}
@@ -241,7 +241,7 @@ func TestBadKeyLinesStop(t *testing.T) {
 		"LORT_ENCRYPTION_KEY=\n",
 		"export LORT_ENCRYPTION_KEY=abcdefghijklmnopqrstuvwxyz012345\n",
 	} {
-		f := newFixture(t, answers("localhost", "me@example.test", "correcthorse", "correcthorse"))
+		f := newFixture(t, answers("localhost", "", "me@example.test", "correcthorse", "correcthorse"))
 		f.setEnv(env)
 		if err := f.run(); err == nil || !strings.Contains(err.Error(), "LORT_ENCRYPTION_KEY") {
 			t.Errorf("%q: err = %v", env, err)
@@ -253,7 +253,7 @@ func TestBadKeyLinesStop(t *testing.T) {
 }
 
 func TestDNSMismatchOffersRecheck(t *testing.T) {
-	f := newFixture(t, answers("feedback.driftnote.app", "y", "luk@driftnote.app", "correcthorse", "correcthorse"))
+	f := newFixture(t, answers("feedback.driftnote.app", "y", "", "luk@driftnote.app", "correcthorse", "correcthorse"))
 	f.net.records["feedback.driftnote.app A"] = []netip.Addr{netip.MustParseAddr("198.51.100.7")}
 	f.net.after = func(d *dns) { d.records["feedback.driftnote.app A"] = []netip.Addr{d.ip4} } // fixed before the re-check
 	if err := f.run(); err != nil {
@@ -268,7 +268,7 @@ func TestDNSMismatchOffersRecheck(t *testing.T) {
 }
 
 func TestDNSCouldntCheckIsNotMissing(t *testing.T) {
-	f := newFixture(t, answers("feedback.driftnote.app", "n", "luk@driftnote.app", "correcthorse", "correcthorse"))
+	f := newFixture(t, answers("feedback.driftnote.app", "n", "", "luk@driftnote.app", "correcthorse", "correcthorse"))
 	f.net.ipErr = errors.New("dial tcp: i/o timeout")
 	if err := f.run(); err != nil {
 		t.Fatal(err)
@@ -295,7 +295,7 @@ func TestRunningContainerSkipsTheAdmin(t *testing.T) {
 }
 
 func TestAdminUnknownStops(t *testing.T) {
-	f := newFixture(t, answers("localhost"))
+	f := newFixture(t, answers("localhost", ""))
 	f.admin.state = AdminUnknown
 	f.admin.checkErr = errors.New("database is locked")
 	if err := f.run(); err == nil || !strings.Contains(err.Error(), "couldn't tell") {
@@ -307,7 +307,7 @@ func TestAdminUnknownStops(t *testing.T) {
 }
 
 func TestInputRunningOutEnds(t *testing.T) {
-	f := newFixture(t, answers("localhost", "me@example.test"))
+	f := newFixture(t, answers("localhost", "", "me@example.test"))
 	if err := f.run(); err == nil || !errors.Is(err, io.EOF) && !strings.Contains(err.Error(), "ended") {
 		t.Fatalf("err = %v", err)
 	}

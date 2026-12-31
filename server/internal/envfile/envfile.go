@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -59,6 +60,14 @@ func (f *File) Set(key, value string) {
 		}
 	}
 	f.lines = append(f.lines, key+"="+value)
+}
+
+// Unset removes every KEY=VALUE line for key.
+func (f *File) Unset(key string) {
+	f.lines = slices.DeleteFunc(f.lines, func(l string) bool {
+		k, _, ok := strings.Cut(l, "=")
+		return ok && k == key
+	})
 }
 
 // Bytes is the file's content with LF endings.

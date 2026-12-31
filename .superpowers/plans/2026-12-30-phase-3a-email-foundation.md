@@ -304,7 +304,7 @@ func CheckResendKey(ctx context.Context, key string) (domains []Domain, sendOnly
 
 **Done when:** `go test ./internal/setup ./internal/envfile` passes, and `bash test/container.sh lort` passes in CI.
 
-- [ ] Task 4 complete
+- [x] Task 4 complete
 
 ### Task 5: Sign-up, verification and reset on the board
 **Files:** the board files in the File Map

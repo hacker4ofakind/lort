@@ -124,3 +124,11 @@ func TestReadMissingIsEmpty(t *testing.T) {
 		t.Errorf("f = %q, %v", f.Bytes(), err)
 	}
 }
+
+func TestUnsetRemovesOnlyThatKey(t *testing.T) {
+	f := envfile.Parse([]byte("# K=1\nK=a\nKEEP=1\nK=b\n"))
+	f.Unset("K")
+	if got := string(f.Bytes()); got != "# K=1\nKEEP=1\n" {
+		t.Errorf("got %q", got)
+	}
+}

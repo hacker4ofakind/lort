@@ -202,7 +202,7 @@ mkdir -p "$work"
 docker volume create "$id-wiz" >/dev/null
 volumes+=("$id-wiz")
 docker run --rm --entrypoint sh -u 0 -v "$id-wiz:/data" "$image" -c 'chown -R 0:0 /data'
-wizard=$(printf 'localhost\nme@example.test\npw one $x\npw one $x\n' | docker run --rm -i --entrypoint lort \
+wizard=$(printf 'localhost\n\nme@example.test\npw one $x\npw one $x\n' | docker run --rm -i --entrypoint lort \
 	--cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=DAC_OVERRIDE --cap-add=FOWNER \
 	--security-opt no-new-privileges -v "$(hostpath "$work"):/work" -v "$id-wiz:/data" "$image" \
 	setup --workdir /work --ports-free=no --os=linux 2>&1) && code=0 || code=$?
@@ -219,8 +219,12 @@ port2=$(free_port)
 start proxy "$id-wiz" "$id-wiz" "$(hostpath "$work/.env")" "-p 127.0.0.1:$port2:4052"
 check "the board starts with the wizard's .env" wait_healthy "$port2"
 check "the wizard's admin signs in" test "$(sign_in "$port2" me@example.test 'pw one $x')" = 200
-rerun=$(printf '\n' | docker run --rm -i --entrypoint lort -v "$(hostpath "$work"):/work" -v "$id-wiz:/data" "$image" \
+rerun=$(printf '\n\n' | docker run --rm -i --entrypoint lort -v "$(hostpath "$work"):/work" -v "$id-wiz:/data" "$image" \
 	setup --workdir /work --ports-free=no --container-running=yes --os=linux 2>&1) || true
+email=$(printf '\ny\nsmtp\nmail.example.com\n\nme\nmail secret\nupdates@example.com\n' | docker run --rm -i --entrypoint lort -v "$(hostpath "$work"):/work" -v "$id-wiz:/data" "$image" \
+	setup --workdir /work --ports-free=no --container-running=yes --os=linux 2>&1) || true
+check "the email step writes the sender and the mail server" test "$(grep -c '^LORT_SMTP_\|^LORT_EMAIL_FROM=updates@example.com$' "$work/.env")" = 5
+check "and never shows the mail password" bash -c "! grep -qF 'mail secret' <<<\"\$1\"" _ "$email"
 check "a re-run with Lort running leaves its database alone" grep -q "left its database alone" <<<"$rerun"
 
 # 7. Nothing private in the image.
