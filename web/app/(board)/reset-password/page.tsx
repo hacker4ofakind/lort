@@ -11,6 +11,7 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { dropEndedSession } from "@/lib/auth"
 import { errorMessage } from "@/lib/errors"
 import { pb } from "@/lib/pocketbase"
 
@@ -43,12 +44,10 @@ function ResetPassword() {
     if (password !== confirm) return setError("The two passwords don't match.")
     setPending(true)
     setError("")
-    const session = pb.authStore.token
     try {
       await pb.collection("users").confirmPasswordReset(token, password, confirm)
-      // The new password ended this account's sessions: drop the one saved here, or the top bar
-      // keeps someone signed in who isn't. A sign-in made meanwhile, or another account, stays.
-      if (pb.authStore.token === session && pb.authStore.record?.id === getTokenPayload(token).id) pb.authStore.clear()
+      // The new password ended this account's sessions, and the top bar must not keep showing one.
+      await dropEndedSession(String(getTokenPayload(token).id))
       setState("done")
       setChanged(true)
     } catch (err) {

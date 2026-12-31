@@ -587,3 +587,14 @@ Round one (CodeRabbit-Plus on `1d9fdaf`): eight findings, seven fixed, one decli
 - **`/reset-password`** drops this browser's saved session when it belongs to the account whose password was just reset.
 - **Declined, "require an encryption key before saving a password":** spec 1.4 says that with `LORT_TLS=off` and no key (local development) settings stay plaintext until a key is added. Setup always writes a key.
 - **CI:** `TestCheckGivesUp` set the fake mail server's `Silent` without its lock, which the race detector caught.
+
+Round two (on `1d468d1`): seven findings, five fixed, two declined, one declined in part.
+
+- **A request during a try** (`jobs`): if `EnqueueOnce` gives a running job a new payload, a try that ends it leaves it queued again with no attempts used. A retry uses the deadline as it is now, not as it was claimed.
+- **Stale requests:** a reset or invite whose record is from before a password change is dropped inside the enqueue transaction, so it can't overwrite a newer one.
+- **Turning email off** marks it off inside the transaction, before the settings reload, and reloads the saved settings if the transaction fails.
+- **`/reset-password`:** the new `dropEndedSession` (`lib/auth.ts`) asks the server whether this account's saved session still works and drops it if not, which also covers a token refreshed during the reset.
+- **`envfile`:** `.previous` is emptied only after its permissions are tightened. **Declined:** replacing `.env` with a new file. It is written in place to keep its owner and ACLs, and the attack needs a reader that opened the old file before setup ran.
+- **Declined, rows queued before `revision`:** the `jobs` collection is new in this phase, so no released board has any.
+- **Declined, saving the chosen provider:** "Other SMTP" with Resend's host, port and username is the Resend preset, and checking it as Resend is right.
+- **CI:** one test file in round one's commit wasn't gofmt-clean.

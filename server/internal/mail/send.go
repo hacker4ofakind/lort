@@ -55,6 +55,16 @@ func revision(r *core.Record) string {
 	return fmt.Sprintf("%x", sum[:8])
 }
 
+// outdated reports whether r's password changed since the caller loaded it. Such a request must
+// not overwrite what a newer one queued.
+func outdated(tx core.App, r *core.Record) (bool, error) {
+	current, err := tx.FindRecordById(r.Collection(), r.Id)
+	if err != nil {
+		return false, err
+	}
+	return revision(current) != revision(r), nil
+}
+
 var errPasswordChanged = jobs.Skip{Reason: "the password has changed since it was asked for"}
 
 func (s *Service) registerJobs() {
@@ -86,6 +96,11 @@ func (s *Service) queueForUser(app core.App, kind, key string, user *core.Record
 		// Inside the transaction, so it can't slip in behind TurnOff's.
 		if !s.On() {
 			return nil
+		}
+		if kind == kindReset {
+			if stale, err := outdated(tx, user); stale || err != nil {
+				return err
+			}
 		}
 		// A waiting email is only moved up, so the caps don't apply to it.
 		waiting, err := s.q.HasWaiting(tx, key)
@@ -129,6 +144,9 @@ func (s *Service) QueueInvite(app core.App, superuser, inviter *core.Record) err
 	return app.RunInTransaction(func(tx core.App) error {
 		if !s.On() {
 			return nil
+		}
+		if stale, err := outdated(tx, superuser); stale || err != nil {
+			return err
 		}
 		_, err := s.q.EnqueueOnce(tx, jobs.Spec{Kind: kindInvite, Key: "invite:" + superuser.Id, Priority: priorityUrgent,
 			Payload: p, ExpiresAt: s.q.Now().Add(team.InviteValidity)}, 0)

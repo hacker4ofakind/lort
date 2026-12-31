@@ -526,7 +526,12 @@ func (q *Queue) settle(name string, h Handler, r *row, resets int, err error) {
 		if retry := now.Add(h.Backoff[attempts-1]); retry.After(next) {
 			next = retry
 		}
-		if exp := r.ExpiresAt.Time(); !exp.IsZero() && !next.Before(exp) {
+		// Read again: asking for the job during the try moves its deadline.
+		current := r.ExpiresAt
+		if err := q.app.DB().Select("expiresAt").From("jobs").Where(dbx.HashExp{"id": r.ID}).Row(&current); err != nil {
+			log.Printf("Couldn't read when %s job %s expires: %v", r.Kind, r.ID, err)
+		}
+		if exp := current.Time(); !exp.IsZero() && !next.Before(exp) {
 			if next = exp.Add(-lastTry); !next.After(now) {
 				q.finish(r, "failed", attempts, err.Error(), time.Time{})
 				return
@@ -540,22 +545,30 @@ func (q *Queue) settle(name string, h Handler, r *row, resets int, err error) {
 }
 
 // finish writes a job's new state. It tries a few times: work that is done but not saved as done
-// would be done again after the next start.
+// would be done again after the next start. A request that brought a new payload during the try
+// keeps the job waiting, since the try only knew the old one.
 func (q *Queue) finish(r *row, state string, attempts int, lastError string, runAt time.Time) {
 	if rs := []rune(lastError); len(rs) > maxError {
 		lastError = string(rs[:maxError])
 	}
 	p := dbx.Params{"id": r.ID, "state": state, "attempts": attempts, "lastError": lastError, "now": q.now()}
-	set, where := "", " WHERE id = {:id}"
-	if !runAt.IsZero() {
-		set, p["runAt"] = ", runAt = {:runAt}", stamp(runAt)
-	}
+	query := `UPDATE jobs SET state = {:state}, attempts = {:attempts}, lastError = {:lastError}, updated = {:now}`
+	where := " WHERE id = {:id}"
 	if state == "queued" {
 		where += " AND state = 'running'" // CancelLane may have cancelled it during the try
+		if !runAt.IsZero() {
+			query, p["runAt"] = query+", runAt = {:runAt}", stamp(runAt)
+		}
+	} else {
+		const newer = `state = 'running' AND payload != {:payload}`
+		query = `UPDATE jobs SET state = CASE WHEN ` + newer + ` THEN 'queued' ELSE {:state} END,
+			attempts = CASE WHEN ` + newer + ` THEN 0 ELSE {:attempts} END,
+			lastError = CASE WHEN ` + newer + ` THEN '' ELSE {:lastError} END, updated = {:now}`
+		p["payload"] = r.Payload
 	}
 	var err error
 	for try := range 3 {
-		if _, err = exec(q.app, `UPDATE jobs SET state = {:state}, attempts = {:attempts}, lastError = {:lastError}, updated = {:now}`+set+where, p); err == nil {
+		if _, err = exec(q.app, query+where, p); err == nil {
 			break
 		}
 		time.Sleep(time.Duration(try+1) * 100 * time.Millisecond)

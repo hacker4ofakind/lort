@@ -303,10 +303,16 @@ func (s *Service) TurnOff() error {
 	next := *s.current.Load()
 	next.on = false
 	err := s.store(next, func(tx core.App) error {
-		_, err := s.q.CancelLane(tx, Lane)
-		return err
+		if _, err := s.q.CancelLane(tx, Lane); err != nil {
+			return err
+		}
+		// Off before the commit: the settings reload after it, and a request in between would
+		// otherwise queue an email that the cancel above has missed.
+		s.current.Store(&next)
+		return nil
 	})
 	if err != nil {
+		s.remember(s.app) // nothing was saved
 		return err
 	}
 	s.forget()

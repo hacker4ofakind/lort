@@ -936,3 +936,31 @@ func TestOtherSMTPOnResendsHostStaysOtherSMTP(t *testing.T) {
 		t.Errorf("status = %+v, %v", st, err)
 	}
 }
+
+// A request that was already under way when the password changed carries the old record.
+func TestAStaleRequestLeavesTheNewerOneAlone(t *testing.T) {
+	f := newFixture(t).turnOn(t)
+	u := testutil.User(t, f.app, "u@example.com")
+	stale := u.Fresh()
+	u.SetPassword("another-password")
+	if err := f.app.Save(u); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(f.s.QueueReset(f.app, u), f.s.QueueReset(f.app, stale)); err != nil {
+		t.Fatal(err)
+	}
+	f.q.RunDue()
+	if got := f.to(f.sink.Mails()); len(got) != 1 {
+		t.Errorf("sent %v, want one reset", got)
+	}
+}
+
+func TestAFailedTurnOffLeavesEmailOn(t *testing.T) {
+	f := newFixture(t).turnOn(t)
+	if _, err := f.app.DB().NewQuery("ALTER TABLE jobs RENAME TO jobs_gone").Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.TurnOff(); err == nil || !f.s.On() {
+		t.Errorf("err = %v, on = %v", err, f.s.On())
+	}
+}

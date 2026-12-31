@@ -6,7 +6,7 @@
 // useSyncExternalStore makes React see a change on every render and loop forever. The
 // snapshot is the record as a JSON string instead (equal between reads), parsed with useMemo.
 import { useMemo, useSyncExternalStore } from "react"
-import type { RecordModel } from "pocketbase"
+import { ClientResponseError, type RecordModel } from "pocketbase"
 import { pb, pbAdmin, type Client } from "@/lib/pocketbase"
 
 export interface User {
@@ -67,6 +67,20 @@ export async function refreshUser(): Promise<boolean> {
     return true
   } catch {
     return false
+  }
+}
+
+/**
+ * After `userId`'s password changed: signs this browser out if the server no longer accepts the
+ * session saved here for them. A sign-in made with the new password is accepted and stays.
+ */
+export async function dropEndedSession(userId: string) {
+  const session = pb.authStore.token
+  if (!session || pb.authStore.record?.id !== userId) return
+  try {
+    await pb.send("/api/collections/users/auth-refresh", { method: "POST" })
+  } catch (err) {
+    if (err instanceof ClientResponseError && err.status === 401 && pb.authStore.token === session) pb.authStore.clear()
   }
 }
 

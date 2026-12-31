@@ -8,16 +8,17 @@ import { fakeToken } from "@/test/session"
 
 const confirmPasswordReset = vi.fn()
 const { features } = vi.hoisted(() => ({ features: { email: true } }))
-const { authStore } = vi.hoisted(() => ({ authStore: { token: "", record: null as null | { id: string }, clear: vi.fn() } }))
+const { authStore, send } = vi.hoisted(() => ({ authStore: { token: "", record: null as null | { id: string }, clear: vi.fn() }, send: vi.fn() }))
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams({ token: fakeToken({ id: "u1", email: "mara@example.com", exp: 1 }) }) }))
 vi.mock("@/app/providers", () => ({ useConfig: () => ({ ...DEFAULT_CONFIG, features: { ...DEFAULT_CONFIG.features, ...features } }) }))
-vi.mock("@/lib/pocketbase", () => ({ pb: { authStore, collection: () => ({ confirmPasswordReset }) } }))
+vi.mock("@/lib/pocketbase", () => ({ pb: { authStore, send, collection: () => ({ confirmPasswordReset }) } }))
 
 beforeEach(() => {
   features.email = true
   authStore.token = ""
   authStore.record = null
   authStore.clear.mockReset()
+  send.mockReset()
 })
 
 async function submit() {
@@ -30,11 +31,17 @@ async function submitRefusedWith(response: object, status = 400) {
   confirmPasswordReset.mockRejectedValueOnce(new ClientResponseError({ status, response }))
   await submit()
 }
-/** Signs in as `id`, resets u1's password, and says whether that session was dropped. */
+/**
+ * Signs in as `id`, resets u1's password, and says whether that session was dropped. The server
+ * accepts only the token "new".
+ */
 async function resetSignedInAs(id: string, during = () => {}) {
   authStore.token = "old"
   authStore.record = { id }
   confirmPasswordReset.mockImplementationOnce(async () => during())
+  send.mockImplementation(async () => {
+    if (authStore.token !== "new") throw new ClientResponseError({ status: 401 })
+  })
   await submit()
   await screen.findByRole("heading", { name: "You're all set" })
   return authStore.clear.mock.calls.length > 0
@@ -48,6 +55,10 @@ describe("ResetPasswordPage", () => {
 
   it("leaves someone else signed in", async () => {
     expect(await resetSignedInAs("u2")).toBe(false)
+  })
+
+  it("signs out a session that was only refreshed while the password was saving", async () => {
+    expect(await resetSignedInAs("u1", () => void (authStore.token = "refreshed"))).toBe(true)
   })
 
   it("leaves a sign-in made while the password was saving", async () => {

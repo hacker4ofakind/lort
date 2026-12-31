@@ -504,7 +504,7 @@ func TestEnqueueOnceCountsTheRunningJob(t *testing.T) {
 	var added, asked bool
 	f.q.Handle("test", jobs.Handler{Lane: "a", Backoff: []time.Duration{time.Minute}, Run: func(context.Context, jobs.Job) error {
 		f.now = f.now.Add(2 * time.Minute) // past the cooldown
-		if !asked { // once, or a second job would add a third, and so on
+		if !asked {                        // once, or a second job would add a third, and so on
 			asked = true
 			var err error
 			if added, err = f.q.EnqueueOnce(f.app, jobs.Spec{Kind: "test", Key: "k"}, time.Minute); err != nil {
@@ -517,5 +517,42 @@ func TestEnqueueOnceCountsTheRunningJob(t *testing.T) {
 	f.q.RunDue()
 	if n := count(t, f.app, dbx.HashExp{"key": "k"}); added || n != 1 {
 		t.Errorf("added = %v, jobs = %d", added, n)
+	}
+}
+
+// A request made while the job runs can bring a new payload or a later deadline. The try that
+// is under way only knows the old ones, so it mustn't end the job for the new request.
+func TestARequestDuringATryKeepsTheJobAlive(t *testing.T) {
+	skip := jobs.Skip{Reason: "out of date"}
+	for _, c := range []struct {
+		name, payload string
+		result        error
+		runs          int
+		state         string
+	}{
+		{"new payload, old one skipped", "new", skip, 2, "done"},
+		{"new payload, old one sent", "new", nil, 2, "done"},
+		{"same payload, skipped", "old", skip, 1, "done"},
+		{"same payload, later deadline", "old", errors.New("try again"), 1, "queued"},
+	} {
+		f := newFixture(t)
+		spec := jobs.Spec{Kind: "test", Key: "k", Payload: "old", ExpiresAt: f.now.Add(time.Minute)}
+		runs := 0
+		f.q.Handle("test", jobs.Handler{Lane: "a", Backoff: []time.Duration{time.Hour}, Run: func(context.Context, jobs.Job) error {
+			if runs++; runs > 1 {
+				return nil
+			}
+			next := spec
+			next.Payload, next.ExpiresAt = c.payload, f.now.Add(24*time.Hour)
+			if _, err := f.q.EnqueueOnce(f.app, next, 0); err != nil {
+				t.Error(err)
+			}
+			return c.result
+		}})
+		id := f.add(t, spec)
+		f.q.RunDue()
+		if got := f.job(t, id).GetString("state"); got != c.state || runs != c.runs {
+			t.Errorf("%s: %s after %d runs, want %s after %d", c.name, got, runs, c.state, c.runs)
+		}
 	}
 }
