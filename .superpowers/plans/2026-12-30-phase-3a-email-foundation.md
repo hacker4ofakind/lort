@@ -552,3 +552,8 @@ Behaviour that differs or that the plan left open:
 - **Designs:** the states of Settings → Email, its dialogs, the banner and the new invite are on a board of their own, `D-Settings-Email`, instead of inside `D-Settings`, which stays one coherent page. `D-Settings`' email row and `P-Auth`'s first two cards keep the 3B wording, which 3B switches to.
 - **e2e:** `LORT_E2E_WEB_PORT` moves Next off port 3000.
 - **Primary button hover** (`components/ui/button.tsx`): it faded towards the page, which dropped white text on the default pink below 4.5:1 in light. It now shifts away from the text colour instead. The bug was older; axe found it in the new dialogs.
+
+Checks and what's open:
+- Passed: `gofmt` on the changed files, `go vet`, `go test ./...` (no `-race`: no C compiler here), `pnpm typecheck`, `lint`, `test` and `build`, `test/wrapper.test.sh`, `test/container.sh` (50 checks), and `pnpm e2e` from source: 126 of 128, then the two failures fixed and `email.spec.ts` run again in light. The suite then ran in full against the image: 126 of 128.
+- **Open, not from this phase:** `changelog.spec.ts` "a post scheduled a minute ahead goes live by itself" fails against the image on this Windows machine, in both themes. PocketBase's minute timer fires a few ms before the minute there (`publishedAt` was 05:42:59.992), so a post due at :00 waits for the next tick, nearly a minute later, and the test's 90 seconds run out. Posts do go out. The code and the test are unchanged since Phase 2B.
+- Playwright's own Chromium build (1260) isn't installed on this machine; the runs used the installed 1259.
