@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/hacker4ofakind/lort/server/internal/mail"
 )
 
 // script is a Prompter that answers from a list and records everything it was shown.
@@ -138,6 +140,24 @@ func (a *admin) Reset(_ context.Context, email, password string) error {
 	return nil
 }
 
+// mailCheck is a Resend that knows re_good (which can list domains) and re_send (which can't).
+type mailCheck struct {
+	domains []mail.Domain
+	err     error
+}
+
+func (m *mailCheck) CheckKey(_ context.Context, key string) ([]mail.Domain, bool, error) {
+	switch {
+	case m.err != nil:
+		return nil, false, m.err
+	case key == "re_good":
+		return m.domains, false, nil
+	case key == "re_send":
+		return nil, true, nil
+	}
+	return nil, false, mail.ErrBadKey
+}
+
 type fixture struct {
 	t      *testing.T
 	work   string
@@ -145,6 +165,7 @@ type fixture struct {
 	prompt *script
 	net    *dns
 	admin  *admin
+	mail   *mailCheck
 	opts   Options
 }
 
@@ -155,12 +176,13 @@ func newFixture(t *testing.T, s *script) *fixture {
 	_ = os.MkdirAll(f.work, 0o755)
 	_ = os.WriteFile(filepath.Join(f.work, ".env"), nil, 0o600) // the wrapper's empty file
 	f.admin = &admin{state: AdminMissing, workdir: f.work}
+	f.mail = &mailCheck{domains: []mail.Domain{{Name: "driftnote.app", Verified: true}, {Name: "pending.app"}}}
 	f.opts = Options{Workdir: f.work, DataDir: f.data, PortsFree: true, OS: "linux"}
 	return f
 }
 
 func (f *fixture) run() error {
-	return Run(context.Background(), Host{Prompt: f.prompt, Net: f.net, Admin: f.admin}, f.opts)
+	return Run(context.Background(), Host{Prompt: f.prompt, Net: f.net, Admin: f.admin, Mail: f.mail}, f.opts)
 }
 
 func (f *fixture) env() string {

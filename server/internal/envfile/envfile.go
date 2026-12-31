@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -59,6 +61,14 @@ func (f *File) Set(key, value string) {
 		}
 	}
 	f.lines = append(f.lines, key+"="+value)
+}
+
+// Unset removes every KEY=VALUE line for key.
+func (f *File) Unset(key string) {
+	f.lines = slices.DeleteFunc(f.lines, func(l string) bool {
+		k, _, ok := strings.Cut(l, "=")
+		return ok && k == key
+	})
 }
 
 // Bytes is the file's content with LF endings.
@@ -133,15 +143,23 @@ func Write(path string, old File, data []byte) error {
 	return nil
 }
 
-// writeFile writes data into path in place, creating it owner-only if needed.
+// writeFile writes data into path in place, creating it owner-only if needed and closing it off
+// to others if it wasn't: it holds keys and passwords.
 func writeFile(path string, data []byte, truncateFirst bool) error {
-	flags := os.O_WRONLY | os.O_CREATE
-	if truncateFirst {
-		flags |= os.O_TRUNC
-	}
-	f, err := os.OpenFile(path, flags, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o600)
 	if err != nil {
 		return err
+	}
+	if err := ownerOnly(f); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("couldn't stop other users reading %s (run `chmod 600` on it): %w", path, err)
+	}
+	// Only now, so a refusal above leaves the old contents.
+	if truncateFirst {
+		if err := f.Truncate(0); err != nil {
+			_ = f.Close()
+			return err
+		}
 	}
 	if _, err := f.WriteAt(data, 0); err != nil {
 		_ = f.Close()
@@ -156,4 +174,14 @@ func writeFile(path string, data []byte, truncateFirst bool) error {
 		return err
 	}
 	return f.Close()
+}
+
+// ownerOnly drops the group's and everyone else's access to f. Windows has no such bits (it
+// reports them as set and ignores the change), and keeps the file's ACLs.
+func ownerOnly(f *os.File) error {
+	fi, err := f.Stat()
+	if err != nil || fi.Mode().Perm()&0o077 == 0 || runtime.GOOS == "windows" {
+		return err
+	}
+	return f.Chmod(fi.Mode().Perm() &^ 0o077)
 }

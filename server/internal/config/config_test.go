@@ -31,7 +31,13 @@ func TestFromEnv(t *testing.T) {
 	t.Setenv("LORT_URL", "https://f.example/")
 	t.Setenv("LORT_WEB_CMD", "node /app/web/server.js")
 	t.Setenv(EncryptionEnv, key)
+	t.Setenv("LORT_EMAIL_FROM", "updates@f.example")
+	t.Setenv("LORT_SMTP_HOST", "mail.f.example")
+	t.Setenv("LORT_SMTP_PORT", "2525")
 	c := FromEnv()
+	if want := (Email{From: "updates@f.example", Host: "mail.f.example", Port: "2525"}); c.Email != want || !c.Email.Set() || (Email{}).Set() {
+		t.Errorf("email = %+v", c.Email)
+	}
 	if c.URL != "https://f.example" || !reflect.DeepEqual(c.WebCmd, []string{"node", "/app/web/server.js"}) || c.TLS != "off" || c.EncryptionKey != key {
 		t.Errorf("config = %+v", c)
 	}

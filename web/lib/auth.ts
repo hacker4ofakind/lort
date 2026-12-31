@@ -6,6 +6,7 @@
 // useSyncExternalStore makes React see a change on every render and loop forever. The
 // snapshot is the record as a JSON string instead (equal between reads), parsed with useMemo.
 import { useMemo, useSyncExternalStore } from "react"
+import { ClientResponseError, type RecordModel } from "pocketbase"
 import { pb, pbAdmin, type Client } from "@/lib/pocketbase"
 
 export interface User {
@@ -46,6 +47,41 @@ export function useAuthRecord<T>(c: Client): T | null {
 /** The signed-in board user, or null. */
 export function useUser() {
   return useAuthRecord<User>(pb)
+}
+
+/**
+ * Fetches the signed-in board user's record again: a link opened on another device confirms the
+ * address there, and this browser's saved copy doesn't know. The answer is only saved for the
+ * session that asked, so one arriving after a sign-out can't bring the session back. When another
+ * refresh got there first (it changes the token), the saved record is already fresh. False when
+ * it couldn't be fetched or the person has gone.
+ */
+export async function refreshUser(): Promise<boolean> {
+  const session = pb.authStore.token
+  const user = pb.authStore.record?.id
+  if (!pb.authStore.isValid) return false
+  try {
+    const res = await pb.send<{ token: string; record: RecordModel }>("/api/collections/users/auth-refresh", { method: "POST" })
+    if (pb.authStore.token !== session) return !!user && pb.authStore.record?.id === user
+    pb.authStore.save(res.token, res.record)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * After `userId`'s password changed: signs this browser out if the server no longer accepts the
+ * session saved here for them. A sign-in made with the new password is accepted and stays.
+ */
+export async function dropEndedSession(userId: string) {
+  const session = pb.authStore.token
+  if (!session || pb.authStore.record?.id !== userId) return
+  try {
+    await pb.send("/api/collections/users/auth-refresh", { method: "POST" })
+  } catch (err) {
+    if (err instanceof ClientResponseError && err.status === 401 && pb.authStore.token === session) pb.authStore.clear()
+  }
 }
 
 /** The signed-in dashboard admin (a superuser), or null. */

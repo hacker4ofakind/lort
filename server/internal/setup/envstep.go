@@ -57,7 +57,7 @@ func newKey() (string, error) {
 
 // writeEnv saves the answers into .env, keeping every line it doesn't own, and gives the file
 // to whoever owns the working folder (setup runs as root in the container).
-func writeEnv(path, workdir string, saved envfile.File, addr address, mode Mode, key string) error {
+func writeEnv(path, workdir string, saved envfile.File, addr address, mode Mode, key string, email emailAnswer) error {
 	next := envfile.Parse(saved.Bytes())
 	next.Set("LORT_URL", addr.url())
 	tls := "off"
@@ -66,6 +66,7 @@ func writeEnv(path, workdir string, saved envfile.File, addr address, mode Mode,
 	}
 	next.Set("LORT_TLS", tls)
 	next.Set(config.EncryptionEnv, key)
+	email.apply(&next)
 	if err := envfile.Write(path, saved, next.Bytes()); err != nil {
 		return err
 	}

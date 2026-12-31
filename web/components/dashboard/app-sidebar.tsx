@@ -74,7 +74,7 @@ export function AppSidebar() {
   )
 
   return (
-    <Sidebar collapsible="icon" className="border-r-surface-2">
+    <Sidebar role="navigation" aria-label="Dashboard" collapsible="icon" className="border-r-surface-2">
       {/* Everything here follows the target state (data-target), never the delayed layout flip, and
           nothing changes direction: the logo stays pinned top-left, the toggle slides from beside it
           to below it, so the end of a collapse has nothing left to snap. */}

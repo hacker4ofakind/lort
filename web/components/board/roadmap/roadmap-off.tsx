@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { Button } from "@/components/ui/button"
+import { buttonVariants } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 
 /** What /roadmap and /roadmap/shipped show while the team keeps the roadmap private. */
@@ -11,9 +11,9 @@ export function RoadmapOff() {
           <EmptyTitle>No public roadmap yet</EmptyTitle>
           <EmptyDescription>The team hasn&apos;t shared its plans here. You can still suggest ideas and vote on the board.</EmptyDescription>
         </EmptyHeader>
-        <Button render={<Link href="/feedback" />} variant="secondary">
+        <Link href="/feedback" className={buttonVariants({ variant: "secondary" })}>
           Go to the board
-        </Button>
+        </Link>
       </Empty>
     </main>
   )

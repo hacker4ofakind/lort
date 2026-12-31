@@ -12,6 +12,8 @@ import (
 	"github.com/hacker4ofakind/lort/server/internal/api"
 	"github.com/hacker4ofakind/lort/server/internal/changelog"
 	"github.com/hacker4ofakind/lort/server/internal/config"
+	"github.com/hacker4ofakind/lort/server/internal/jobs"
+	"github.com/hacker4ofakind/lort/server/internal/mail"
 	"github.com/hacker4ofakind/lort/server/internal/requests"
 	"github.com/hacker4ofakind/lort/server/internal/site"
 	"github.com/hacker4ofakind/lort/server/internal/testutil"
@@ -22,6 +24,9 @@ type fixture struct {
 	board, mara *core.Record
 	su          *core.Record
 	req         *core.Record
+	queue       *jobs.Queue
+	mail        *mail.Service
+	mux         http.Handler // built by call
 }
 
 func newFixture(t testing.TB) *fixture {
@@ -30,11 +35,15 @@ func newFixture(t testing.TB) *fixture {
 	svc := requests.New(app)
 	changelog.Bind(app)
 	cl := changelog.New(app)
+	siteCfg := site.NewCache(app)
+	q := jobs.New(app)
+	mailer := mail.NewService(app, q, "https://f.example", func() string { return "Driftnote" })
+	mail.Bind(app, mailer)
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
-		api.Register(se, api.Deps{Svc: svc, Changelog: cl, Cfg: config.Config{URL: "https://f.example"}, Site: site.NewCache(app)})
+		api.Register(se, api.Deps{Svc: svc, Changelog: cl, Cfg: config.Config{URL: "https://f.example"}, Site: siteCfg, Mail: mailer})
 		return se.Next()
 	})
-	f := &fixture{app: app}
+	f := &fixture{app: app, queue: q, mail: mailer}
 	f.board = testutil.Board(t, app, "Features", true, false)
 	f.mara = testutil.User(t, app, "mara@example.com")
 	f.su = testutil.Superuser(t, app, "luk@driftnote.app")

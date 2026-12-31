@@ -72,6 +72,7 @@ func Load(app core.App) (Config, error) {
 		Changelog:       published > 0,
 		Boards:          refs(boards),
 		Tags:            refs(tags),
+		Features:        Features{Email: app.Settings().SMTP.Enabled},
 		Version:         Version,
 	}, nil
 }
@@ -115,6 +116,13 @@ func NewCache(app core.App) *Cache {
 			c.Invalidate()
 		}
 		return e.Next()
+	})
+	// Whether email is on lives in PocketBase's own settings, which it loads inside Next: drop
+	// the cache after that, or it would fill up with the old value again.
+	app.OnSettingsReload().BindFunc(func(e *core.SettingsReloadEvent) error {
+		err := e.Next()
+		c.Invalidate()
+		return err
 	})
 	return c
 }

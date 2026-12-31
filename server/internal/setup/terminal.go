@@ -61,7 +61,7 @@ func (t *Terminal) Ask(question, def string) (string, error) {
 func (t *Terminal) AskSecret(question string) (string, error) {
 	if !t.tty {
 		if !t.warned {
-			t.Say("(Your input isn't a terminal, so setup reads the password as plain text. It still isn't shown or saved.)")
+			t.Say("(Your input isn't a terminal, so setup reads passwords and keys as plain text. They still aren't shown.)")
 			t.warned = true
 		}
 		fmt.Fprintf(t.out, "%s: \n", question)
@@ -97,5 +97,5 @@ func (t *Terminal) Confirm(question string, def bool) (bool, error) {
 
 // NewHost is the real Host for `lort setup`.
 func NewHost(t *Terminal, dataDir string) Host {
-	return Host{Prompt: t, Net: newWebNet(), Admin: childAdmin{dataDir: dataDir}}
+	return Host{Prompt: t, Net: newWebNet(), Admin: childAdmin{dataDir: dataDir}, Mail: resendCheck{}}
 }

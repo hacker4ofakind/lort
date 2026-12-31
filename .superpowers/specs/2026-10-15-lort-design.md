@@ -46,11 +46,11 @@ Steps the wizard runs, in order:
 1. **Requirements.** Already checked by the wrapper (above); the wizard only reports what the wrapper found.
 2. **Public URL.** Ask for it (`feedback.yoursite.com`), normalised to a bare host; an IP, a port or a name without a domain is refused with the same check the server runs at boot. `localhost` is a try-out: no DNS check, `LORT_URL=http://localhost:4052`, `LORT_TLS=off`. Otherwise resolve its A/AAAA records through `dns.google` and compare them with this machine's address from `api.ipify.org` (setup says it sends the name to Google and asks ipify for the address), 5 seconds per lookup, in parallel. Verdicts: points here, missing, points elsewhere, partly here, or couldn't check (never worded as missing). IPv6 the container can't see is a note, not a failure. On anything but "points here", explain the record (including Cloudflare's orange cloud and stale AAAA records) and offer to re-check or continue anyway.
 3. **Admin account.** Ask for email, password, and password confirmation (hidden input, 8 to 71 characters: PocketBase's bcrypt limit). The wizard creates the superuser and its team profile directly in the `lort_data` volume, with the password read from the terminal and never passed as an argument or environment variable. The password is not written to `.env` or the container environment. If the volume already holds an admin, the wizard says so and skips this step (a changed email would only point at an account that doesn't exist). If a `lort` container is running, the wizard leaves its live database alone and skips the step. The check is three-way (exists, none, couldn't tell); only "none" asks for a password, and "Admin created" is printed only after reading the admin back.
-4. **Email (optional).** "Send emails? (verification, 'it shipped', changelog)". Yes starts the Resend walkthrough: create an account → add the domain → add the DNS records it shows → paste an API key. The script verifies the key against the Resend API. A hidden "other SMTP" choice (type `smtp` at the prompt) asks for host, port, username, password and sender instead. No means every email feature is off.
+4. **Email (optional).** "Send emails? (confirming accounts, password resets)" (3B adds notification emails to what this covers). Yes starts the Resend walkthrough: create an account → add the domain → add the DNS records it shows → paste an API key. The script verifies the key against the Resend API. A hidden "other SMTP" choice (type `smtp` at the prompt; mentioned only after a key has been refused once) asks for host, port, username, password and sender instead. A domain that isn't verified yet warns and offers to continue. A re-run offers to keep the saved sender, and a No there asks whether to set up a different one. No means every email feature is off.
 5. **Voice dictation (optional).** Explain that it runs Whisper on the server. If total RAM is under 2 GB, warn and default to No.
 6. **Cloudflare Turnstile (optional).** Ask for site key and secret.
 7. **Ports.** Use the wrapper's answer for 80 and 443. Free: Lort terminates HTTPS itself (PocketBase's built-in Let's Encrypt autocert). Taken: Lort listens on plain HTTP `:4052`; the wizard prints a ready-to-paste nginx block and Caddy block for the URL (with HSTS), plus a short prompt the owner can hand to their coding agent ("Add a reverse proxy from feedback.yoursite.com to 127.0.0.1:4052 with HTTPS…").
-8. **Write `.env`** (in the working folder) with every answer except the admin password, and a random 32-character `LORT_ENCRYPTION_KEY` (letters and digits from `crypto/rand`). This happens before the admin is created, so a database never exists without its key on disk. Values are written literally (no quotes, LF endings), and lines the owner added by hand (such as `LORT_PB_ADMIN=1`) are kept. The file is written in place, so its permissions survive: the old content goes to `.env.previous` first, `.env.lock` keeps two wizards from minting two keys, and the result is read back. A saved key is never replaced. A repeated, malformed, empty or wrong-length key line stops the wizard, and so does a symlinked `.env`. If the volume already holds a database but `.env` has no key, the wizard stops and explains that a new key couldn't read the old data. It says where the key may still be: a copy of `.env`, `.env.previous`, or `docker inspect lort`. Removing a container never deletes the volume.
+8. **Write `.env`** (in the working folder) with every answer except the admin password, and a random 32-character `LORT_ENCRYPTION_KEY` (letters and digits from `crypto/rand`). This happens before the admin is created, so a database never exists without its key on disk. Values are written literally (no quotes, LF endings), and lines the owner added by hand (such as `LORT_PB_ADMIN=1`) are kept. The file is written in place, so its permissions survive: group and other access is removed from `.env` and `.env.previous` before anything is written into them (and the wizard refuses if it can't), the old content goes to `.env.previous` first, `.env.lock` keeps two wizards from minting two keys, and the result is read back. A saved key is never replaced. A repeated, malformed, empty or wrong-length key line stops the wizard, and so does a symlinked `.env`. If the volume already holds a database but `.env` has no key, the wizard stops and explains that a new key couldn't read the old data. It says where the key may still be: a copy of `.env`, `.env.previous`, or `docker inspect lort`. Removing a container never deletes the volume.
 9. **Print the run command** for the detected mode, exactly as below (one Go definition, `RunLine`, also printed by `lort run-line https|proxy`). If a `lort` container exists, print first how to remove it: `docker stop lort && docker rm lort` when it's running, `docker rm lort` when it's stopped. The name is taken either way, and the data stays in the volume. Then remind the owner to keep a copy of `.env` somewhere safe.
    - HTTPS mode: `docker run -d --name lort --restart unless-stopped --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=DAC_OVERRIDE --cap-add=FOWNER --security-opt no-new-privileges --log-opt max-size=10m --log-opt max-file=3 -p 80:80 -p 443:443 -v lort_data:/data --env-file .env lort`
    - Proxy mode: `docker run -d --name lort --restart unless-stopped --cap-drop=ALL --cap-add=CHOWN --cap-add=SETUID --cap-add=SETGID --cap-add=DAC_OVERRIDE --cap-add=FOWNER --security-opt no-new-privileges --log-opt max-size=10m --log-opt max-file=3 -p 127.0.0.1:4052:4052 -v lort_data:/data --env-file .env lort`
@@ -63,7 +63,7 @@ Re-running the script with an existing `.env` offers to keep each saved answer. 
 - `--reset-admin`: checks the `lort` container is running, then runs `docker exec -it -u lort lort lort reset-admin` (`-i` without a terminal). The Go subcommand asks for the email and reads the new password (8 to 71 bytes, typed twice) from the terminal, so it is never an argument and never in the process list. It says what went wrong (no such admin, bad password), and the wrapper explains when the container isn't running. The email matches exactly first. Failing that, it matches case-insensitively (Unicode case folding, since the superuser email index is case-sensitive), but only when exactly one admin matches. The installer account never matches. A reset signs out every old session, and it refuses to run as root, so the database keeps its owner. The dashboard sign-in page points here ("Forgot it? On the server, run `./setup.sh --reset-admin`").
 
 ### 1.4 Configuration lifecycle
-`.env` seeds the first boot. After that the database is the source of truth: email, voice, Turnstile and branding are changed in Settings, and `.env` values for them are ignored once a settings record exists. `LORT_ADMIN_EMAIL` / `LORT_ADMIN_PASSWORD` are a developer fallback, used only when no superuser exists; setup creates the admin in the volume and never writes them to `.env`. `LORT_URL`, `LORT_TLS` (`auto` or `off`) and `LORT_ENCRYPTION_KEY` are read on every boot and checked before anything starts. Lort refuses to start, exiting 1 and naming the `.env` line to fix, for: a `LORT_URL` that isn't a full `http(s)://host` address; `LORT_TLS` other than `auto`/`off`; HTTPS on `localhost` ("set `LORT_TLS=off` to try"), on an IP or on a name with no domain; a missing key with `LORT_TLS=auto`; and a key that isn't 32 characters. With `LORT_TLS=off` and no key (local development), settings stay plaintext and are encrypted once a key is added. A key that doesn't match the data, or a missing key on encrypted data, prints one plain explanation instead of PocketBase's cipher error. `/data/pb_data` must be writable: a full disk and a wrong owner get different messages. Secrets (SMTP password, API keys, S3 keys, Turnstile secret, webhook secrets) are stored encrypted with PocketBase's settings encryption using `LORT_ENCRYPTION_KEY`. No secret is ever baked into an image layer.
+`.env` seeds the first boot. After that the database is the source of truth: email, voice, Turnstile and branding are changed in Settings, and `.env` values for them are ignored once a settings record exists. Email is the exception: `.env` can turn it on for an existing board until it has been set up or turned off once (`emailConfigured`), so re-running setup can add it. `LORT_ADMIN_EMAIL` / `LORT_ADMIN_PASSWORD` are a developer fallback, used only when no superuser exists; setup creates the admin in the volume and never writes them to `.env`. `LORT_URL`, `LORT_TLS` (`auto` or `off`) and `LORT_ENCRYPTION_KEY` are read on every boot and checked before anything starts. Lort refuses to start, exiting 1 and naming the `.env` line to fix, for: a `LORT_URL` that isn't a full `http(s)://host` address; `LORT_TLS` other than `auto`/`off`; HTTPS on `localhost` ("set `LORT_TLS=off` to try"), on an IP or on a name with no domain; a missing key with `LORT_TLS=auto`; and a key that isn't 32 characters. With `LORT_TLS=off` and no key (local development), settings stay plaintext and are encrypted once a key is added. A key that doesn't match the data, or a missing key on encrypted data, prints one plain explanation instead of PocketBase's cipher error. `/data/pb_data` must be writable: a full disk and a wrong owner get different messages. Secrets (SMTP password, API keys, S3 keys, Turnstile secret, webhook secrets) are stored encrypted with PocketBase's settings encryption using `LORT_ENCRYPTION_KEY`. No secret is ever baked into an image layer.
 
 ## 2. Architecture
 
@@ -81,7 +81,7 @@ entrypoint (PID 1) starts as root only to give /data to uid 10001 (one `chown -R
     ├── whisper.cpp runner (only when voice is on)
     └── supervises: node server.js   Next.js standalone on 127.0.0.1:3000
 ```
-The Go binary starts Next, restarts it with backoff if it exits, and forwards SIGTERM for a graceful stop: Next gets 5 seconds before it is killed, inside Docker's 10, and Lort logs `The web server has stopped.`. Next does not receive `LORT_ENCRYPTION_KEY` or `LORT_ADMIN_PASSWORD`. That's hygiene, not isolation: Next runs as the same uid. The proxy to Next gives up after 20 seconds without response headers, and sets `Referrer-Policy`, `X-Content-Type-Options` and `X-Frame-Options`, plus HSTS when Lort terminates HTTPS. PocketBase's installer account is never created. Autocert failures are copied to `docker logs`, deduplicated and without scanner noise. The image's `HEALTHCHECK` runs `lort healthcheck`, which fetches `/api/lort/health` and one proxied page (body included) through the server's own port. In proxy mode (`LORT_TLS=off`) Lort reads the visitor's address from `X-Forwarded-For` (its rightmost entry) only when the connection itself comes from a loopback, private, IPv6 unique-local or CGNAT address. Otherwise it strips the header before the rate limiter runs and uses the real address, so per-IP rate limits can't be dodged. With `LORT_TLS=auto` it trusts no header, and it clears PocketBase's stored trusted-proxy setting, so a board moved from proxy mode to HTTPS stops believing it. `docker exec` commands run with `-u lort`. Everything persistent lives in the `/data` volume: `/data/pb_data` (database, uploads, backups, and certificates in `.autocert_cache`), `/data/models`.
+The Go binary starts Next, restarts it with backoff if it exits, and forwards SIGTERM for a graceful stop: Next gets 5 seconds before it is killed, inside Docker's 10, and Lort logs `The web server has stopped.`. Next does not receive `LORT_ENCRYPTION_KEY` or `LORT_ADMIN_PASSWORD`. That's hygiene, not isolation: Next runs as the same uid. The proxy to Next gives up after 20 seconds without response headers, and sets `Referrer-Policy`, `X-Content-Type-Options` and `X-Frame-Options`, plus HSTS when Lort terminates HTTPS. PocketBase's installer account is never created. Autocert failures are copied to `docker logs`, deduplicated and without scanner noise. The image's `HEALTHCHECK` runs `lort healthcheck`, which fetches `/api/lort/health` and one proxied page (body included) through the server's own port. In proxy mode (`LORT_TLS=off`) Lort reads the visitor's address from `X-Forwarded-For` (its rightmost entry) only when the connection itself comes from a loopback, private, IPv6 unique-local or CGNAT address. Otherwise it strips the header before the rate limiter runs and uses the real address, so per-IP rate limits can't be dodged. With `LORT_TLS=auto` it trusts no header, and it clears PocketBase's stored trusted-proxy setting, so a board moved from proxy mode to HTTPS stops believing it. The pages whose address holds a token (`/verify`, `/reset-password`, `/dashboard/invite`) answer with `Referrer-Policy: no-referrer`, and their tokens are kept out of the request log. `docker exec` commands run with `-u lort`. Everything persistent lives in the `/data` volume: `/data/pb_data` (database, uploads, backups, and certificates in `.autocert_cache`), `/data/models`.
 
 ### 2.2 Routing (inside `lort`)
 | Path | Handler |
@@ -131,7 +131,7 @@ Frontend rules: `design/` is treated like a Figma file. It shows how the app loo
 | `api_keys` | name, hash (sha256), prefix, scope (read/full), lastUsedAt, createdBy | The full key is shown once at creation. |
 | `webhooks` | url, kind (generic/discord/slack, detected), events, upvoteThreshold, secret, active | |
 | `webhook_deliveries` | webhook, event, payload, status, httpStatus, attempt, nextAttemptAt, responseSnippet | Kept 30 days. |
-| `jobs` | kind, payload, runAt, attempts, state (queued/running/done/failed/cancelled), lastError | Durable queue (section 9). |
+| `jobs` | kind, lane, key, payload, priority, runAt, expiresAt, attempts, state (queued/running/done/failed/cancelled), lastError | Durable queue (section 9). |
 
 Admins are PocketBase superusers. Each superuser is linked by email to a `users` record with `isAdmin=true`, which is what their public comments and votes are attached to (shown with a Team badge). Only superusers can sign in to `/dashboard`.
 
@@ -165,7 +165,7 @@ Pending → Reviewing → Planned → In progress → Completed, plus Closed out
 - **Skip** opens the next request in the current filtered queue without changing anything.
 - No keyboard shortcuts for triage actions.
 - Moving onto or off the roadmap (entering or leaving Planned/In progress/Completed from or to Pending/Reviewing/Closed) shows a toast that names it ("Added to the roadmap", "Taken off the roadmap").
-- **Complete** queues the shipped emails and the `status_changed` webhook as jobs 60 seconds out and shows an Undo toast with a 60-second countdown ("Marked as completed · 61 people will be notified"). Undo cancels the jobs and restores the previous status. The status change itself is saved immediately.
+- **Complete** queues the shipped emails and the `status_changed` webhook as jobs 60 seconds out and shows an Undo toast with a 60-second countdown ("Marked as completed · 61 people will be notified"). Undo cancels the jobs and restores the previous status. (The emails and the count arrive in Phase 3B; until then the toast says only "Marked as completed".) The status change itself is saved immediately.
 - Accepting a request on a "Needs approval" board also makes it visible.
 - Every status change writes an `activity` row.
 
@@ -218,9 +218,10 @@ The public site carries the owner's brand: app name, logo and primary colour. "L
   - Share has a copy-link action, plus an Open Graph image: the cover, or a generated card from the title.
 - **`/lort-landing`:** Lort's own landing page (section 14.6).
 - **Sign up, sign in, verify and reset:**
-  - They happen in dialogs, not pages: the account dialog opens from the top bar, from a sticker and inside Suggest something. The only auth pages are `/reset-password` (where the team's "Copy password reset link" points) and the dashboard's sign-in and invite pages.
+  - They happen in dialogs, not pages: the account dialog opens from the top bar, from a sticker and inside Suggest something. The only auth pages are `/verify` (from the confirmation email; it confirms on a button press, never on load, because mail scanners open links), `/reset-password` (where the reset email and the team's "Copy password reset link" point) and the dashboard's sign-in and invite pages.
+  - When email is on, Sign in offers "Forgot your password?", which answers the same whether or not the address has an account. Your profile shows "<email> isn't confirmed yet" with "Send the email" until the address is confirmed.
   - Sign up asks for email and password only.
-  - When email is on, sign-up is followed by "Check your inbox", with Resend and "Skip for now" ("You can still suggest and vote. You just won't get emails.").
+  - When email is on, sign-up is followed by "Check your inbox", with Resend and "Skip for now" ("You can still suggest and vote."; 3B adds "You just won't get emails.").
   - When email is off, there is no verify step and no reset-by-email.
 - **Account menu** (opened from the avatar): name and email, "Your profile", "Dashboard" for team members, and Sign out.
 - **Profile dialog** ("Your profile"):
@@ -296,6 +297,7 @@ Three collapsible columns (Planned, In progress, Completed) with drag-and-drop b
 - **After publishing:**
   - A published post is read-only and cannot be edited.
   - **Unpublish** moves it back to draft, where it can be edited. It has no confirmation: the editor looks unpublished at once and a toast with Undo counts down 10 seconds, after which the server is called (leaving earlier sends it at once). Drafts and scheduled posts can be deleted; a published one must be unpublished first.
+  - The post goes live at once, but its emails wait 60 seconds. Unpublishing in that time cancels them.
   - Republishing only sends the email again if at least 7 days have passed since `lastEmailedAt`.
   - Scheduled posts can be unscheduled back to draft.
 - **Scheduled publish:** done by a per-minute cron (and once at startup) for posts whose `publishAt` has passed, oldest first. A post that can't go out because of its content (no title or address, a refused save) goes back to draft at once, with the reason in `publishError` and a dashboard banner. A passing error (a busy database) is retried every minute for 10 minutes. A post more than 72 hours overdue (after downtime or a restored backup) is not published; it goes back to draft with that reason.
@@ -314,7 +316,7 @@ One page with an in-page table of contents grouped as **Your board** (Branding, 
 - **Boards:** drag to reorder; per board Public and Needs approval switches; the top board is the default; add, rename, delete (only when empty, or move its requests to another board first).
 - **Tags:** add, rename, reorder, delete (removes it from requests).
 - **Roadmap:** "Show the roadmap publicly".
-- **Team:** admins with "You", invited date, Remove; "Invite an admin" creates a pending superuser and an invite link (emailed when email is on, otherwise shown to copy) valid 7 days. If the invitee's email already has an unverified board account, its password and sessions are revoked when it becomes a team profile, because anyone can sign up with an unverified email.
+- **Team:** admins with "You", invited date, Remove; "Invite an admin" creates a pending superuser and an invite link (emailed when email is on, otherwise shown to copy) valid 7 days. You can't invite your own address ("You're already on the team."); inviting anyone else again makes a fresh link. If the invitee's email already has a board account, its password and sessions are revoked when it becomes a team profile, verified or not: anyone can sign up with someone else's email, and confirming it doesn't prove who chose the password. The admin reaches the profile through the dashboard. Inviting your own address is refused ("You're already on the team.").
 - **Email:** status card ("Connected through Resend · Sending as … · N verified subscribers"), Send a test email, Change (guided Resend or SMTP form). Turning email off disables every email feature and queues nothing.
 - **Voice dictation:**
   - Switch: "Let people dictate comments".
@@ -334,14 +336,20 @@ One page with an in-page table of contents grouped as **Your board** (Branding, 
 
 Sent over SMTP (Resend's SMTP endpoint when set up through the Resend walkthrough). Templates are simple HTML plus plain text, branded with the owner's logo, name and primary colour, written in Lort's voice on the owner's behalf.
 
+Every email says it comes from the app's feedback board, not from the app itself: the From name, the header (under the logo, if there is one), the footer and the text signature read `<App> feedback board`, and the subjects say "feedback board" too.
+
 | Email | To | When |
 |---|---|---|
-| Verify your email | new user | sign-up |
-| Reset your password | user | on request |
+| Confirm your email for the <App> feedback board | new user | sign-up |
+| Reset your <App> feedback board password | user | on request |
 | It shipped | request author and all upvoters (verified, opted in) | 60 s after Completed, unless undone |
-| New in <App> (changelog) | all verified users opted in | on publish, if `lastEmailedAt` is empty or ≥7 days old |
+| New in <App> (changelog) | all verified users opted in | 60 s after publishing, unless unpublished, if `lastEmailedAt` is empty or ≥7 days old |
 | Reply from the team | request author and earlier commenters (verified, opted in) | an admin posts a public comment |
 | Admin invite | invited admin | Team → Invite |
+
+**One email per person per publish.** When a published post also completes its attached requests, someone who suggested or voted on one of them gets a single email: it starts with their requests that shipped, then has the whole changelog post. Everyone else gets just the post. No separate "It shipped" email goes out for those requests.
+
+**Sending limits.** When the provider says its sending limit is reached (Resend's free plan allows 100 a day), Lort pauses, keeps the rest queued and tries again every 30 minutes until it works. Account emails go before notifications: reset and invite first, then verification. Once a limit has been hit, about 10 emails a day are kept back for account emails (3B). To stop made-up sign-ups from using up the limit, Lort sends at most 5 verification and 5 reset emails per person a day, and, for the whole board, 30 verification emails and 30 reset emails for unconfirmed accounts an hour (confirmed accounts are never refused by the board limit). Each account has at most one unfinished email of each kind, so asking again doesn't queue a second one. Changing a password drops the reset and invite emails still waiting for it. Settings → Email shows how many are waiting.
 
 Every non-transactional email has a one-click unsubscribe (`List-Unsubscribe` + `List-Unsubscribe-Post`) for that category and a link to unsubscribe from everything, using `unsubscribeToken`. Sends go through the job queue with retries; a final failure fires `email.failed`. When email is off, none of these exist in the UI and nothing is queued.
 
@@ -402,12 +410,10 @@ whisper.cpp with the q5 quantised large-v3-turbo model. The model downloads to `
   - the 60-second Complete window
   - email sends
   - webhook deliveries and retries
-  - scheduled changelog publishing (until this queue exists, a per-minute cron does it)
-  - trending recompute (hourly)
   - the daily update check
   - nightly backups
 
-  On startup, jobs left in `running` go back to `queued`. Each job type has its own retry policy.
+  On startup, jobs left in `running` go back to `queued`. Each job type has its own retry policy. Scheduled changelog publishing and the hourly trending recompute stay PocketBase crons: they already survive restarts and gain nothing from the queue.
 - **Backups:**
   - PocketBase's built-in backups run nightly at 03:00 server time and the last 7 are kept.
   - S3-compatible storage is optional.
@@ -427,7 +433,7 @@ whisper.cpp with the q5 quantised large-v3-turbo model. The model downloads to `
 - The server sends a refusal's own words (the `refusal` package) as a 400, refused fields as a 400 with their codes, and anything unexpected as a generic 500 with the cause in the request log.
 - A page that crashes while rendering shows a sentence and a "Try again" button, never the error (canvas `P-Error`).
 - 429s show a friendly toast with when to try again.
-- Failed jobs land in the delivery log (webhooks) or fire `email.failed` (email); the dashboard shows a banner if email has failed 5 times in an hour.
+- Failed jobs land in the delivery log (webhooks) or fire `email.failed` (email); the dashboard shows a banner if email has failed 5 times in an hour, or if an email has failed for good and none has been sent since.
 - Whisper failure: inline error under the mic, typed text untouched.
 - Scheduled publish failure: the post returns to draft, a dashboard banner explains why.
 - Upload errors (over 5 MB, more than 3 images, not an image) appear inline in the Composer.
@@ -456,7 +462,9 @@ Each phase ends with a working container.
 2. **Roadmap and changelog** (planned as 2A roadmap, then 2B changelog):
    - The public and dashboard roadmaps (2A, done).
    - The changelog editor with scheduling, and the public changelog pages (2B, done).
-3. **Email:** SMTP, templates, verification and reset, the three notification categories, unsubscribe, and Settings → Email.
+3. **Email** (planned as 3A account emails, then 3B notification emails):
+   - The job queue, SMTP and Resend, templates, verification, reset and invite emails, the setup script's email step, and Settings → Email (3A).
+   - The three notification categories, their switches, unsubscribe and subscriber counts (3B).
 4. **Webhooks and MCP:** both features, plus API keys and their Settings sections.
 5. **Voice, widget, backups and updates:**
    - Voice dictation, the widget, Spam protection and Turnstile.

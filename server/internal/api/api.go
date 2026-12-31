@@ -4,6 +4,7 @@ package api
 import (
 	"database/sql"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/hacker4ofakind/lort/server/internal/catalog"
 	"github.com/hacker4ofakind/lort/server/internal/changelog"
 	"github.com/hacker4ofakind/lort/server/internal/config"
+	"github.com/hacker4ofakind/lort/server/internal/mail"
 	"github.com/hacker4ofakind/lort/server/internal/refusal"
 	"github.com/hacker4ofakind/lort/server/internal/requests"
 	"github.com/hacker4ofakind/lort/server/internal/site"
@@ -28,6 +30,7 @@ type Deps struct {
 	Changelog *changelog.Service
 	Cfg       config.Config
 	Site      *site.Cache
+	Mail      *mail.Service
 }
 
 // Register adds every /api/lort route.
@@ -64,6 +67,7 @@ func Register(se *core.ServeEvent, d Deps) {
 	team.POST("/users/{id}/ban", d.userBan)
 	team.POST("/users/{id}/reset-link", d.userResetLink)
 	registerChangelog(g, team, d)
+	registerEmail(team, d)
 }
 
 // fail maps service errors to HTTP errors. Only messages written for people (refusals and the
@@ -315,18 +319,40 @@ func (d Deps) teamMe(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, map[string]any{"profile": p, "token": token})
 }
 
+// teamInvite makes the invite link, and emails it when asked to (send) and email is on. The link
+// always comes back, so "Copy invite link" works for an existing admin without sending anything.
 func (d Deps) teamInvite(e *core.RequestEvent) error {
 	var body struct {
 		Email string `json:"email"`
+		Send  bool   `json:"send"`
 	}
 	if err := e.BindBody(&body); err != nil || !strings.Contains(body.Email, "@") {
 		return e.BadRequestError("Enter an email address.", err)
 	}
-	link, err := team.Invite(e.App, d.Cfg.URL, strings.TrimSpace(body.Email))
+	email := strings.TrimSpace(body.Email)
+	if strings.EqualFold(email, e.Auth.Email()) {
+		return e.BadRequestError("You're already on the team.", nil)
+	}
+	su, err := team.Invite(e.App, email)
 	if err != nil {
 		return fail(e, err)
 	}
-	return e.JSON(http.StatusOK, map[string]any{"link": link})
+	link, err := team.InviteLink(d.Cfg.URL, su)
+	if err != nil {
+		return fail(e, err)
+	}
+	emailed := false
+	if body.Send && d.Mail.On() {
+		inviter, err := actor(e)
+		if err == nil {
+			err = d.Mail.QueueInvite(e.App, su, inviter)
+		}
+		if err != nil {
+			log.Printf("Couldn't queue an invite email: %v", err) // the link still works
+		}
+		emailed = err == nil
+	}
+	return e.JSON(http.StatusOK, map[string]any{"link": link, "emailed": emailed})
 }
 
 func (d Deps) teamRemove(e *core.RequestEvent) error {

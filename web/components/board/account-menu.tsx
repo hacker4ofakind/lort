@@ -38,7 +38,7 @@ export function AccountMenu({ size = 38 }: { size?: number }) {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<button type="button" className="rounded-full" />}
+          render={<button type="button" data-account className="rounded-full" />}
         >
           {/* Named by its content (the avatar's name), so the visible initial is part of it (WCAG 2.5.3). */}
           <PersonAvatar person={{ ...user, team: user.isAdmin }} size={size} keyline />

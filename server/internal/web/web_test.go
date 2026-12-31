@@ -15,6 +15,7 @@ import (
 
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
+	"github.com/pocketbase/pocketbase/tools/logger"
 
 	"github.com/hacker4ofakind/lort/server/internal/testutil"
 	"github.com/hacker4ofakind/lort/server/internal/web"
@@ -114,6 +115,8 @@ func TestSuperviseRestarts(t *testing.T) {
 func TestSuperviseKeepsSecretsFromNext(t *testing.T) {
 	t.Setenv("LORT_ENCRYPTION_KEY", "abcdefghijklmnopqrstuvwxyz012345")
 	t.Setenv("LORT_ADMIN_PASSWORD", "correcthorse")
+	t.Setenv("LORT_RESEND_KEY", "re_secret")
+	t.Setenv("LORT_SMTP_PASSWORD", "smtp_secret")
 	t.Setenv("HOSTNAME", "3f2a1b0c9d8e")
 	t.Setenv("LORT_URL", "https://feedback.driftnote.app")
 	out := filepath.Join(t.TempDir(), "env")
@@ -137,7 +140,7 @@ func TestSuperviseKeepsSecretsFromNext(t *testing.T) {
 	if env == "" {
 		t.Fatal("Next never started")
 	}
-	for _, secret := range []string{"LORT_ENCRYPTION_KEY", "LORT_ADMIN_PASSWORD", "correcthorse"} {
+	for _, secret := range []string{"LORT_ENCRYPTION_KEY", "LORT_ADMIN_PASSWORD", "correcthorse", "re_secret", "smtp_secret"} {
 		if strings.Contains(env, secret) {
 			t.Errorf("Next can see %s", secret)
 		}
@@ -205,5 +208,70 @@ func TestProxySetsThePageHeaderOnlyForPostPages(t *testing.T) {
 			ExpectedStatus: 200, ExpectedContent: []string{want},
 			TestAppFactory: func(testing.TB) *tests.TestApp { return app }, DisableTestAppCleanup: true,
 		}).Test(t)
+	}
+}
+
+// An emailed link's token must not leak through the Referer header or PocketBase's request log.
+func TestTokenPages(t *testing.T) {
+	next := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Referrer-Policy", "unsafe-url")
+		_, _ = io.WriteString(w, "page")
+	}))
+	t.Cleanup(next.Close)
+	target, _ := url.Parse(next.URL)
+	app := testutil.NewApp(t)
+	app.Settings().Logs.MaxDays = 5 // the test app keeps none
+	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+		web.KeepTokensOutOfLogs(se)
+		proxy := web.Proxy(target, func() string { return "" }, web.ProxyOptions{})
+		se.Router.Any("/{path...}", func(e *core.RequestEvent) error {
+			if e.Request.URL.Query().Has("fail") {
+				return e.InternalServerError("", nil)
+			}
+			return proxy(e)
+		})
+		return se.Next()
+	})
+	get := func(target string, status int, policy string) {
+		(&tests.ApiScenario{
+			Method: http.MethodGet, URL: target, ExpectedStatus: status, NotExpectedContent: []string{"nothing to see"},
+			TestAppFactory: func(testing.TB) *tests.TestApp { return app }, DisableTestAppCleanup: true,
+			AfterTestFunc: func(t testing.TB, _ *tests.TestApp, res *http.Response) {
+				if got := res.Header.Get("Referrer-Policy"); policy != "" && got != policy {
+					t.Errorf("%s: Referrer-Policy = %q, want %q", target, got, policy)
+				}
+			},
+		}).Test(t)
+	}
+	for _, path := range []string{"/verify", "/verify/", "/reset-password", "/dashboard/invite"} {
+		get(path+"?token=SECRETTOKEN", 200, "no-referrer")
+		get(path+"?token=SECRETTOKEN&fail=1", 500, "")
+	}
+	get("/feedback?q=logged", 200, "strict-origin-when-cross-origin")
+	time.Sleep(200 * time.Millisecond) // the logger writes in the background
+	if err := app.Logger().Handler().(interface {
+		WriteAll(context.Context) error
+	}).WriteAll(context.WithValue(t.Context(), logger.BlockKey, true)); err != nil {
+		t.Fatal(err)
+	}
+	var logs []struct {
+		Message string
+		Data    string
+	}
+	if err := app.AuxDB().Select("message", "data").From("_logs").All(&logs); err != nil {
+		t.Fatal(err)
+	}
+	all, failures := "", 0
+	for _, l := range logs {
+		all += l.Message + l.Data + "\n"
+		if strings.Contains(l.Message, "/verify") {
+			failures++
+		}
+	}
+	if strings.Contains(all, "SECRETTOKEN") {
+		t.Errorf("a token reached the log:\n%s", all)
+	}
+	if !strings.Contains(all, "q=logged") || failures != 2 {
+		t.Errorf("want ordinary pages and failures logged (%d failures):\n%s", failures, all)
 	}
 }

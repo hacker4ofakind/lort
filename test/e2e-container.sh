@@ -48,7 +48,8 @@ line=$(docker run --rm --entrypoint lort "$image" run-line proxy)
 line=${line/--name lort/--name $name}
 line=${line/lort_data:/$name:}
 line=${line/--env-file .env/--env-file $(hostpath "$envfile")}
-line="${line% lort} $image"
+# The email specs run a mail server on this machine (web/e2e/mail-sink.mjs).
+line="${line% lort} --add-host host.docker.internal:host-gateway $image"
 echo "Starting $image as $name on http://127.0.0.1:4052"
 # shellcheck disable=SC2086 # the run line is meant to split into words
 $line >/dev/null

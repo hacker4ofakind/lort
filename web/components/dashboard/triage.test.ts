@@ -27,10 +27,7 @@ describe("completionToast", () => {
     expect(undoToast).toHaveBeenLastCalledWith(expect.objectContaining({ message: "Marked “Dark mode” as completed", id: "r1" }))
   })
 
-  it("mentions the emails when they are on, and does nothing for other changes", () => {
-    completionToast({ change: done, onUndo: vi.fn(), email: true })
-    expect(undoToast).toHaveBeenLastCalledWith(expect.objectContaining({ message: "Marked as completed. People will hear about it in a minute." }))
-    vi.mocked(undoToast).mockClear()
+  it("does nothing for other changes", () => {
     completionToast({ change: { from: "completed", to: "progress", roadmap: "" }, onUndo: vi.fn() })
     expect(undoToast).not.toHaveBeenCalled()
   })

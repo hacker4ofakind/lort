@@ -22,6 +22,13 @@ var (
 // InviteValidity is how long an invite link works.
 const InviteValidity = 7 * 24 * time.Hour
 
+// The pages an emailed or copied link opens; the token goes at the end.
+const (
+	InvitePath = "/dashboard/invite?token="
+	ResetPath  = "/reset-password?token="
+	VerifyPath = "/verify?token="
+)
+
 // NameFromEmail is the default display name: the part before the @.
 func NameFromEmail(email string) string {
 	name, _, _ := strings.Cut(email, "@")
@@ -47,10 +54,12 @@ func Profile(app core.App, superuser *core.Record) (*core.Record, error) {
 		p.Set("name", NameFromEmail(email))
 	}
 	if p.IsNew() || !p.GetBool("isAdmin") {
-		// Anyone can sign up with an unverified email, so an existing unverified account
-		// may not belong to this admin. Revoke its password and sessions before it gains
-		// team rights; the admin reaches it through /api/lort/team/me from now on.
-		if !p.IsNew() && !p.Verified() {
+		// Anyone can sign up with someone else's email, and confirming it only proves that
+		// someone reads the inbox, not who chose the password. So an existing account loses its
+		// password and sessions before it gains team rights; the admin reaches it through
+		// /api/lort/team/me from now on. An account that is already the team's is left alone:
+		// this runs on every team request.
+		if !p.IsNew() {
 			p.SetRandomPassword()
 			p.RefreshTokenKey()
 			p.SetVerified(true)
@@ -126,29 +135,34 @@ func List(app core.App) ([]Member, error) {
 	return out, nil
 }
 
-// Invite creates a superuser for email (if needed) and returns a link that lets them set a password.
-func Invite(app core.App, baseURL, email string) (string, error) {
+// Invite creates a superuser for email if there is none, with its board profile, and returns it.
+func Invite(app core.App, email string) (*core.Record, error) {
 	su, err := app.FindAuthRecordByEmail(core.CollectionNameSuperusers, email)
 	if err != nil {
 		c, err := app.FindCollectionByNameOrId(core.CollectionNameSuperusers)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		su = core.NewRecord(c)
 		su.SetEmail(email)
 		su.SetPassword(security.RandomString(32))
 		if err := app.Save(su); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	if _, err := Profile(app, su); err != nil {
-		return "", err
+		return nil, err
 	}
+	return su, nil
+}
+
+// InviteLink returns a link that lets an invited admin set a password. It works for 7 days.
+func InviteLink(baseURL string, su *core.Record) (string, error) {
 	token, err := su.NewPasswordResetToken()
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimRight(baseURL, "/") + "/dashboard/invite?token=" + token, nil
+	return strings.TrimRight(baseURL, "/") + InvitePath + token, nil
 }
 
 // Remove deletes an admin's superuser and demotes their profile.
@@ -187,7 +201,7 @@ func ResetLink(app core.App, baseURL, userID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimRight(baseURL, "/") + "/reset-password?token=" + token, nil
+	return strings.TrimRight(baseURL, "/") + ResetPath + token, nil
 }
 
 // Summary is what the avatar popover shows about a user.

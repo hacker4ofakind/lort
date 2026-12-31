@@ -124,7 +124,7 @@ test("the table of contents follows the section you're on", async ({ page }) => 
     await expect(current).toHaveText(section)
   }
   await page.mouse.wheel(0, 10_000)
-  await expect(current).toHaveText("Team")
+  await expect(current).toHaveText("Email")
   await page.mouse.wheel(0, -10_000)
   await expect(current).toHaveText("Branding")
 })

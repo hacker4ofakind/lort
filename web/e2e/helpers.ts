@@ -58,7 +58,12 @@ export async function signInAdmin(page: Page) {
   await page.waitForURL(/\/dashboard\/requests/)
 }
 
-/** axe on the current page: no WCAG 2.2 A/AA violations. */
+/** Nothing makes the page itself scroll sideways. */
+export async function expectNoSidewaysScroll(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+}
+
+/** axe on the current page: no WCAG 2.2 A/AA violations, and sound landmarks. */
 export async function expectAccessible(page: Page) {
   // Let opening animations (dialogs fade and zoom in over 150 ms) finish first: axe measures
   // contrast on what's painted, and a half-faded dialog reads as low contrast. Infinite
@@ -71,7 +76,13 @@ export async function expectAccessible(page: Page) {
         .map((a) => a.finished.catch(() => undefined))
     )
   )
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+  const results = await new AxeBuilder({ page })
+    .options({
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      // Best practices rather than WCAG, but a page has one <main>, and nothing outside its landmarks.
+      rules: Object.fromEntries(["landmark-main-is-top-level", "landmark-no-duplicate-main", "landmark-unique", "region"].map((r) => [r, { enabled: true }])),
+    })
+    .analyze()
   if (process.env.AXE_DEBUG)
     for (const v of results.violations)
       for (const n of v.nodes) console.log(`[axe] ${page.url()} ${v.id}\n${n.html}\n${n.failureSummary}\n`)
@@ -160,4 +171,65 @@ export async function seedPost(
     expect(res.ok(), await res.text()).toBeTruthy()
   }
   return { id, slug }
+}
+
+// Email: Lort sends to e2e/mail-sink.mjs, which Playwright starts.
+
+const SINK = "http://127.0.0.1:2526"
+const SINK_HOST = process.env.LORT_E2E_CONTAINER === "1" ? "host.docker.internal" : "127.0.0.1"
+
+export interface SunkMail {
+  to: string
+  subject: string
+  text: string
+  html: string
+  links: string[]
+}
+
+/** Turns email on (through the sink) or off, straight through the API. */
+export async function setEmail(request: APIRequestContext, on: boolean) {
+  const headers = { Authorization: await adminToken(request) }
+  const res = on
+    ? await request.put(`${API}/api/lort/email`, {
+        headers,
+        data: { provider: "smtp", from: "updates@example.test", host: SINK_HOST, port: 2525, username: "", secret: "" },
+      })
+    : await request.delete(`${API}/api/lort/email`, { headers })
+  expect(res.ok(), await res.text()).toBeTruthy()
+}
+
+/** Sends the test email. Lort allows one every 10 seconds, so it waits its turn. */
+export async function testEmail(request: APIRequestContext) {
+  const headers = { Authorization: await adminToken(request) }
+  await expect(async () => {
+    const res = await request.post(`${API}/api/lort/email/test`, { headers })
+    expect(res.ok(), await res.text()).toBeTruthy()
+  }).toPass({ timeout: 20_000, intervals: [2000] })
+}
+
+export async function setMailMode(request: APIRequestContext, mode: "ok" | "quota" | "mailbox" | "reject") {
+  expect((await request.post(`${SINK}/mode`, { data: mode, headers: { "Content-Type": "text/plain" } })).ok()).toBeTruthy()
+}
+
+export async function clearMail(request: APIRequestContext) {
+  expect((await request.delete(`${SINK}/messages`)).ok()).toBeTruthy()
+}
+
+/** Waits for an email to this address (with this subject) and returns the latest one. */
+export async function mailFor(request: APIRequestContext, to: string, subject?: string): Promise<SunkMail> {
+  let mails: SunkMail[] = []
+  await expect(async () => {
+    const all: SunkMail[] = await (await request.get(`${SINK}/messages?to=${encodeURIComponent(to)}`)).json()
+    mails = all.filter((m) => !subject || m.subject === subject)
+    expect(mails.length).toBeGreaterThan(0)
+  }).toPass({ timeout: 15_000 })
+  return mails[mails.length - 1]
+}
+
+/** The path and query of the email's link to this page. */
+export function linkIn(mail: SunkMail, path: string): string {
+  const link = mail.links.find((l) => l.includes(path))
+  expect(link, mail.text).toBeTruthy()
+  const u = new URL(link!)
+  return u.pathname + u.search
 }

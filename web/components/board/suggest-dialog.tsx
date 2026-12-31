@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useConfig } from "@/app/providers"
 import { AuthForm } from "@/components/board/auth-form"
+import { CheckInbox } from "@/components/board/check-inbox"
 import { useVote } from "@/components/board/use-vote"
 import { Composer, type ComposerValue } from "@/components/lort/composer"
 import { Segmented } from "@/components/lort/segmented"
@@ -19,6 +20,7 @@ import { Toggle } from "@/components/ui/toggle"
 import { similar } from "@/lib/api"
 import { useUser } from "@/lib/auth"
 import type { Ref } from "@/lib/config"
+import { emailProblem } from "@/lib/email"
 import { UserError } from "@/lib/errors"
 import { pb } from "@/lib/pocketbase"
 import { keys } from "@/lib/query"
@@ -58,8 +60,6 @@ export function newRequestPayload(v: NewRequest) {
   }
 }
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
 export interface SuggestDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -77,16 +77,32 @@ export interface SuggestDialogProps {
 export function SuggestDialog({ open, onOpenChange, team = false, boards, roadmapStatus, onCreated }: SuggestDialogProps) {
   const user = useUser()
   const config = useConfig()
+  // Set before the new account is signed in: the form shows as soon as there is a user, and must
+  // not flash before the inbox step.
+  const [inbox, setInbox] = useState("")
+  // The form follows a sign-in step: it takes the focus the step had.
+  const [stepped, setStepped] = useState(false)
+  if (open && !user && !team && !stepped) setStepped(true)
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={(o) => {
+        if (o) return
+        setInbox("")
+        setStepped(false)
+      }}
+    >
       <DialogContent className="top-[72px] max-h-[calc(100dvh-96px)] translate-y-0 overflow-y-auto px-[26px] pt-6 pb-5 sm:max-w-[640px]">
-        {user || team ? (
-          <SuggestForm team={team} boards={boards} roadmapStatus={roadmapStatus} onCreated={onCreated} onDone={() => onOpenChange(false)} />
+        {user && inbox ? (
+          <CheckInbox email={inbox} onDone={() => setInbox("")} />
+        ) : user || team ? (
+          <SuggestForm focusTitle={stepped} team={team} boards={boards} roadmapStatus={roadmapStatus} onCreated={onCreated} onDone={() => onOpenChange(false)} />
         ) : (
-          <>
-            <DialogTitle className="sr-only">Suggest something</DialogTitle>
-            <AuthForm heading={`Sign in to suggest something for ${config.appName}`} onDone={() => {}} />
-          </>
+          <AuthForm
+            heading={`Sign in to suggest something for ${config.appName}`}
+            onSigningUp={(email) => setInbox(config.features.email ? email : "")}
+          />
         )}
       </DialogContent>
     </Dialog>
@@ -96,12 +112,14 @@ export function SuggestDialog({ open, onOpenChange, team = false, boards, roadma
 const COLUMN_NAME = { planned: "Planned", progress: "In progress" } as const
 
 function SuggestForm({
+  focusTitle,
   team,
   boards,
   roadmapStatus,
   onCreated,
   onDone,
 }: {
+  focusTitle: boolean
   team: boolean
   boards: Ref[]
   roadmapStatus?: "planned" | "progress"
@@ -125,7 +143,7 @@ function SuggestForm({
   const submit = async ({ text, images, visibility }: ComposerValue) => {
     if (title.trim().length < 3) throw new UserError("Give your idea a title of at least 3 characters.")
     if (!board) throw new UserError("Pick a board for your idea.")
-    if (team && onBehalf.trim() && !EMAIL.test(onBehalf.trim())) {
+    if (team && onBehalf.trim() && emailProblem(onBehalf)) {
       throw new UserError("Enter the email of the person you're posting for, like name@example.com.")
     }
     const rec = await pb
@@ -185,6 +203,7 @@ function SuggestForm({
         <FieldLabel htmlFor="suggest-title">Title</FieldLabel>
         <Input
           id="suggest-title"
+          autoFocus={focusTitle}
           value={title}
           maxLength={140}
           placeholder="Dark theme for writing at night"

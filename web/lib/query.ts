@@ -21,6 +21,7 @@ export const keys = {
   boards: ["boards"] as const,
   tags: ["tags"] as const,
   settings: ["settings"] as const,
+  email: ["email"] as const,
   user: (id: string) => ["user", id] as const,
   // Changelog keys never start with "requests", so the request cache walkers skip them.
   changelog: (label: string) => ["changelog", label] as const,

@@ -1,0 +1,9 @@
+{{.Intro}}
+{{if .Link}}
+{{.Button}}: {{.Link}}
+{{end}}{{if .Note}}
+{{.Note}}
+{{end}}
+--
+{{.BoardName}}
+{{.Board}}

@@ -1,7 +1,8 @@
 import { act, render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
-import { useUser } from "@/lib/auth"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { refreshUser, useUser } from "@/lib/auth"
 import { pb } from "@/lib/pocketbase"
+import { fakeToken, person, signIn } from "@/test/session"
 
 // A token PocketBase's isValid accepts: a JWT whose exp is an hour away.
 function token() {
@@ -31,5 +32,45 @@ describe("useUser", () => {
     act(() => pb.authStore.clear())
     expect(screen.getByText("signed out")).toBeInTheDocument()
     expect(renders).toBeLessThan(10)
+  })
+})
+
+describe("refreshUser", () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    pb.authStore.clear()
+  })
+  /** Starts a refresh whose answer arrives when the returned function is called. */
+  const slow = () => {
+    let answer = () => {}
+    vi.spyOn(pb, "send").mockReturnValueOnce(
+      new Promise((r) => (answer = () => r({ token: fakeToken({ late: true }), record: person({ name: "Late" }) }))) as never
+    )
+    return { done: refreshUser(), answer: () => answer() }
+  }
+
+  it("counts as fresh when another refresh for the same person got there first", async () => {
+    signIn()
+    const { done, answer } = slow()
+    pb.authStore.save(fakeToken({ first: true }), person({ name: "First" }) as never)
+    answer()
+    expect(await done).toBe(true)
+    expect(pb.authStore.record?.name).toBe("First")
+  })
+
+  it("never brings back a session that ended, or replaces someone else's", async () => {
+    signIn()
+    const out = slow()
+    pb.authStore.clear()
+    out.answer()
+    expect(await out.done).toBe(false)
+    expect(pb.authStore.isValid).toBe(false)
+
+    signIn()
+    const swapped = slow()
+    pb.authStore.save(fakeToken({ other: true }), person({ id: "u2", name: "Tom" }) as never)
+    swapped.answer()
+    expect(await swapped.done).toBe(false)
+    expect(pb.authStore.record?.name).toBe("Tom")
   })
 })

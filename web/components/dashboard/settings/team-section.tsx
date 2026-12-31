@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { IconPlus } from "@tabler/icons-react"
 import { toast } from "sonner"
+import { useConfig } from "@/app/providers"
 import { SettingsSection } from "@/components/dashboard/settings/section"
 import { Bone } from "@/components/lort/bone"
 import { PersonAvatar } from "@/components/lort/person-avatar"
@@ -24,6 +25,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { invite, removeAdmin, teamList, type TeamMember } from "@/lib/api"
+import { emailProblem } from "@/lib/email"
 import { errorMessage } from "@/lib/errors"
 import { pbAdmin } from "@/lib/pocketbase"
 import { keys } from "@/lib/query"
@@ -63,29 +65,31 @@ function MemberRow({ member: m, you, founder }: { member: TeamMember; you: boole
   const qc = useQueryClient()
   const name = m.name || m.email.split("@")[0]
   return (
-    <div className="flex items-center gap-4 border-t py-3.5 first:border-t-0">
-      <PersonAvatar person={{ id: "", name, team: true }} size={34} />
-      <div className="min-w-0 flex-1">
-        <b className="block text-[15px] font-semibold">
-          {name}
-          {you && (
-            <Badge variant="secondary" className="ml-1.5">
-              You
-            </Badge>
-          )}
-        </b>
-        <span className="block truncate text-caption font-normal text-muted-foreground">
-          {m.email} · {founder ? "set up Lort" : `invited ${shortDate(m.created)}`}
-        </span>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t py-3.5 first:border-t-0">
+      <div className="flex min-w-0 flex-1 basis-56 items-center gap-4">
+        <PersonAvatar person={{ id: "", name, team: true }} size={34} />
+        <div className="min-w-0 flex-1">
+          <b className="block text-[15px] font-semibold break-words">
+            {name}
+            {you && (
+              <Badge variant="secondary" className="ml-1.5">
+                You
+              </Badge>
+            )}
+          </b>
+          <span className="block truncate text-caption font-normal text-muted-foreground">
+            {m.email} · {founder ? "set up Lort" : `invited ${shortDate(m.created)}`}
+          </span>
+        </div>
       </div>
       {!you && (
-        <>
+        <div className="ml-auto flex flex-wrap justify-end gap-x-4 gap-y-2">
           <Button
             variant="ghost"
             size="sm"
             onClick={async () => {
               try {
-                await navigator.clipboard.writeText(await invite(pbAdmin, m.email))
+                await navigator.clipboard.writeText((await invite(pbAdmin, m.email)).link)
                 toast("Copied a fresh invite link. It works for 7 days.")
               } catch (err) {
                 toast(errorMessage(err))
@@ -119,7 +123,7 @@ function MemberRow({ member: m, you, founder }: { member: TeamMember; you: boole
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
-        </>
+        </div>
       )}
     </div>
   )
@@ -127,17 +131,23 @@ function MemberRow({ member: m, you, founder }: { member: TeamMember; you: boole
 
 function InviteForm({ onDone }: { onDone: () => void }) {
   const qc = useQueryClient()
+  const { features } = useConfig()
   const [email, setEmail] = useState("")
-  const [link, setLink] = useState("")
+  const [sent, setSent] = useState<{ link: string; emailed: boolean } | null>(null)
   const [error, setError] = useState("")
   const [pending, setPending] = useState(false)
 
-  if (link) {
+  if (sent) {
+    const { link, emailed } = sent
     return (
       <>
         <DialogHeader>
-          <DialogTitle>Send them this link</DialogTitle>
-          <DialogDescription>It works for 7 days. They pick a password and land in the dashboard.</DialogDescription>
+          <DialogTitle>{emailed ? "Invite sent" : "Send them this link"}</DialogTitle>
+          <DialogDescription>
+            {emailed
+              ? `An email is on its way to ${email.trim()}. You can also send them this link. It works for 7 days.`
+              : "It works for 7 days. They pick a password and land in the dashboard."}
+          </DialogDescription>
         </DialogHeader>
         <Input readOnly aria-label="Invite link" value={link} className="h-10 font-mono text-caption" onFocus={(e) => e.currentTarget.select()} />
         <DialogFooter>
@@ -163,11 +173,12 @@ function InviteForm({ onDone }: { onDone: () => void }) {
       className="flex flex-col gap-5"
       onSubmit={async (e) => {
         e.preventDefault()
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setError("Enter an email address like name@example.com.")
+        const problem = emailProblem(email)
+        if (problem) return setError(problem)
         setPending(true)
         setError("")
         try {
-          setLink(await invite(pbAdmin, email.trim()))
+          setSent(await invite(pbAdmin, email.trim(), features.email))
           await qc.invalidateQueries({ queryKey: keys.team })
         } catch (err) {
           setError(errorMessage(err))
@@ -190,7 +201,7 @@ function InviteForm({ onDone }: { onDone: () => void }) {
           Cancel
         </Button>
         <Button type="submit" disabled={pending} aria-busy={pending}>
-          Create invite link
+          {features.email ? "Send invite" : "Create invite link"}
         </Button>
       </DialogFooter>
     </form>

@@ -78,16 +78,16 @@ export function BoardShell({ children }: { children: React.ReactNode }) {
         <a href={LORT_HOME} className="text-caption font-normal text-muted-foreground hover:text-foreground">
           Powered by <b className="font-bold text-foreground">Lort</b>
         </a>
+        {config.showLandingCard && (
+          <a
+            href={LORT_HOME}
+            className="fixed bottom-[34px] left-6 z-20 hidden items-center gap-2.5 rounded-full border bg-card py-2 pr-4 pl-2 text-caption font-semibold inset-shadow-sm shadow-card-float xl:flex"
+          >
+            <span aria-hidden className="size-[26px] rotate-[8deg] rounded-full border-2 border-keyline bg-status-pending" />
+            Get your own board like this
+          </a>
+        )}
       </footer>
-      {config.showLandingCard && (
-        <a
-          href={LORT_HOME}
-          className="fixed bottom-[34px] left-6 z-20 hidden items-center gap-2.5 rounded-full border bg-card py-2 pr-4 pl-2 text-caption font-semibold inset-shadow-sm shadow-card-float xl:flex"
-        >
-          <span aria-hidden className="size-[26px] rotate-[8deg] rounded-full border-2 border-keyline bg-status-pending" />
-          Get your own board like this
-        </a>
-      )}
     </AuthGateProvider>
   )
 }
