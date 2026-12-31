@@ -497,3 +497,25 @@ func TestStartRecoversAndStopWaits(t *testing.T) {
 		t.Errorf("Stop didn't wait for the current job: %s", s)
 	}
 }
+
+// A second job added while the first runs would send twice if the first then failed and retried.
+func TestEnqueueOnceCountsTheRunningJob(t *testing.T) {
+	f := newFixture(t)
+	var added, asked bool
+	f.q.Handle("test", jobs.Handler{Lane: "a", Backoff: []time.Duration{time.Minute}, Run: func(context.Context, jobs.Job) error {
+		f.now = f.now.Add(2 * time.Minute) // past the cooldown
+		if !asked { // once, or a second job would add a third, and so on
+			asked = true
+			var err error
+			if added, err = f.q.EnqueueOnce(f.app, jobs.Spec{Kind: "test", Key: "k"}, time.Minute); err != nil {
+				t.Error(err)
+			}
+		}
+		return errors.New("try again")
+	}})
+	f.add(t, jobs.Spec{Key: "k"})
+	f.q.RunDue()
+	if n := count(t, f.app, dbx.HashExp{"key": "k"}); added || n != 1 {
+		t.Errorf("added = %v, jobs = %d", added, n)
+	}
+}

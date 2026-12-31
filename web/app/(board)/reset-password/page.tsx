@@ -43,8 +43,12 @@ function ResetPassword() {
     if (password !== confirm) return setError("The two passwords don't match.")
     setPending(true)
     setError("")
+    const session = pb.authStore.token
     try {
       await pb.collection("users").confirmPasswordReset(token, password, confirm)
+      // The new password ended this account's sessions: drop the one saved here, or the top bar
+      // keeps someone signed in who isn't. A sign-in made meanwhile, or another account, stays.
+      if (pb.authStore.token === session && pb.authStore.record?.id === getTokenPayload(token).id) pb.authStore.clear()
       setState("done")
       setChanged(true)
     } catch (err) {

@@ -132,3 +132,31 @@ func TestUnsetRemovesOnlyThatKey(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestWriteClosesOffAFileOthersCouldRead(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no mode bits; its ACLs are left alone")
+	}
+	path := filepath.Join(t.TempDir(), ".env")
+	for _, f := range []string{path, path + ".previous"} {
+		if err := os.WriteFile(f, []byte("A=1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(f, 0o644); err != nil { // whatever the umask is
+			t.Fatal(err)
+		}
+	}
+	old, err := envfile.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := envfile.Write(path, old, []byte("A=secret\n")); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{path, path + ".previous"} {
+		fi, err := os.Stat(f)
+		if err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s: %v, %v", f, fi.Mode(), err)
+		}
+	}
+}

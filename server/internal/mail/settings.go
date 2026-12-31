@@ -65,7 +65,11 @@ type setup struct {
 	from string
 }
 
-func (s setup) resend() bool { return s.host == ResendHost }
+// resend reports whether these are the Resend preset's details. "Other SMTP" may point at
+// Resend's host with another port, and stays "Other SMTP".
+func (s setup) resend() bool {
+	return s.host == ResendHost && s.port == ResendPort && s.username == resendUser
+}
 
 // Service sends email. Make one per app, before the queue starts.
 type Service struct {

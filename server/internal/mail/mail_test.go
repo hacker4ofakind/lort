@@ -524,7 +524,9 @@ func TestPrivateServersMaySkipTLSButNotWithAPassword(t *testing.T) {
 
 func TestCheckGivesUp(t *testing.T) {
 	f := newFixture(t)
+	f.sink.Lock()
 	f.sink.Silent = true
+	f.sink.Unlock()
 	began := time.Now()
 	_, err := f.s.smtp.open(t.Context(), server{host: "127.0.0.1", port: f.sink.Port}, 300*time.Millisecond)
 	if classify(err) != classConnection || time.Since(began) > 3*time.Second {
@@ -674,11 +676,11 @@ func TestCooldownAndCaps(t *testing.T) {
 	// The board's own cap.
 	f.now = f.now.Add(48 * time.Hour)
 	before := f.queued(t)
-	for i := range verifiesAnHour + 1 {
+	for i := range boardAnHour + 1 {
 		f.verify(t, f.person(t, fmt.Sprintf("p%d@example.com", i)))
 	}
-	if n := f.queued(t) - before; n != verifiesAnHour {
-		t.Errorf("queued %d verifications in an hour, want %d", n, verifiesAnHour)
+	if n := f.queued(t) - before; n != boardAnHour {
+		t.Errorf("queued %d verifications in an hour, want %d", n, boardAnHour)
 	}
 	su := testutil.Superuser(t, f.app, "sofia@driftnote.app")
 	if err := f.s.QueueInvite(f.app, su, nil); err != nil {
@@ -841,5 +843,96 @@ func TestTokensWork(t *testing.T) {
 	r, err := f.app.FindAuthRecordByToken(tok, core.TokenTypeVerification)
 	if err != nil || r.Id != u.Id {
 		t.Errorf("token = %v, %v", r, err)
+	}
+}
+
+// Unconfirmed accounts cost a stranger nothing, so their resets share a budget for the whole
+// board. Confirmed accounts are never stopped by it.
+func TestResetsHaveABoardCapForUnconfirmedAccounts(t *testing.T) {
+	f := newFixture(t).turnOn(t)
+	reset := func(u *core.Record) {
+		t.Helper()
+		if err := f.s.QueueReset(f.app, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range boardAnHour + 1 {
+		reset(f.person(t, fmt.Sprintf("p%d@example.com", i)))
+	}
+	if n := f.queued(t); n != boardAnHour {
+		t.Errorf("queued %d resets in an hour, want %d", n, boardAnHour)
+	}
+	reset(testutil.User(t, f.app, "real@example.com"))
+	if n := f.queued(t); n != boardAnHour+1 {
+		t.Error("the board cap stopped a confirmed account's reset")
+	}
+}
+
+func TestAChangedPasswordDropsWaitingResetsAndInvites(t *testing.T) {
+	f := newFixture(t).turnOn(t)
+	u := testutil.User(t, f.app, "u@example.com")
+	su := testutil.Superuser(t, f.app, "sofia@driftnote.app")
+	queue := func() {
+		t.Helper()
+		if err := errors.Join(f.s.QueueReset(f.app, u), f.s.QueueInvite(f.app, su, nil)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queue()
+	u.SetPassword("another-password")
+	su.SetPassword("another-password")
+	if err := errors.Join(f.app.Save(u), f.app.Save(su)); err != nil {
+		t.Fatal(err)
+	}
+	f.q.RunDue()
+	if got := f.to(f.sink.Mails()); len(got) != 0 {
+		t.Errorf("sent to %v after the password changed", got)
+	}
+
+	// Asking again for one that is still waiting binds it to the new password.
+	f.now = f.now.Add(time.Hour)
+	queue()
+	su.SetPassword("a-third-password")
+	if err := f.app.Save(su); err != nil {
+		t.Fatal(err)
+	}
+	queue()
+	f.q.RunDue()
+	if got := f.to(f.sink.Mails()); len(got) != 2 {
+		t.Errorf("sent %v, want the reset and the invite", got)
+	}
+}
+
+func TestASendThatFailsAfterTurningOffStaysCancelled(t *testing.T) {
+	f := newFixture(t).turnOn(t)
+	f.sink.SetReply(func(step, _ string) string {
+		if step != "DATA" {
+			return ""
+		}
+		if _, err := f.q.CancelLane(f.app, Lane); err != nil {
+			t.Error(err)
+		}
+		return "451 try later"
+	})
+	u := f.person(t, "a@example.com")
+	f.verify(t, u)
+	f.q.RunDue()
+	if got := f.job(t, "verify:"+u.Id).GetString("state"); got != "cancelled" {
+		t.Errorf("state = %q", got)
+	}
+}
+
+func TestOtherSMTPOnResendsHostStaysOtherSMTP(t *testing.T) {
+	f := newFixture(t)
+	next, err := shape(Input{Provider: "smtp", From: "a@driftnote.app", Host: ResendHost, Port: 465, Username: "resend", Secret: "re_1"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.store(next, nil); err != nil {
+		t.Fatal(err)
+	}
+	st, err := f.s.Status()
+	if err != nil || st.Provider != "smtp" || st.Port != 465 {
+		t.Errorf("status = %+v, %v", st, err)
 	}
 }

@@ -2,9 +2,11 @@ package mail
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -29,7 +31,7 @@ const (
 
 	// Caps, so made-up sign-ups can't spend the provider's quota.
 	perPersonADay   = 5
-	verifiesAnHour  = 30
+	boardAnHour     = 30 // verifications, and resets for unconfirmed accounts
 	limitPause      = 30 * time.Minute
 	ratePause       = 10 * time.Second
 	connectionPause = time.Minute
@@ -38,13 +40,22 @@ const (
 
 var backoff = []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour, 12 * time.Hour, 24 * time.Hour}
 
-// payload holds record ids only. The handler loads the records and makes the token when it
-// sends, so a delayed email has a working link and the table holds nothing worth stealing.
+// payload holds record ids and revisions only. The handler loads the records and makes the token
+// when it sends, so a delayed email has a working link and the table holds nothing worth stealing.
 type payload struct {
 	User      string `json:"user,omitempty"`
 	Superuser string `json:"superuser,omitempty"`
 	Inviter   string `json:"inviter,omitempty"`
+	Revision  string `json:"revision,omitempty"` // of the password a reset or invite would replace
 }
+
+// revision changes whenever r's password does. It is a hash, so it can't sign anything.
+func revision(r *core.Record) string {
+	sum := sha256.Sum256([]byte(r.TokenKey()))
+	return fmt.Sprintf("%x", sum[:8])
+}
+
+var errPasswordChanged = jobs.Skip{Reason: "the password has changed since it was asked for"}
 
 func (s *Service) registerJobs() {
 	for kind, prepare := range map[string]func(payload) (mailTo, error){
@@ -71,10 +82,11 @@ func (s *Service) QueueReset(app core.App, user *core.Record) error {
 }
 
 func (s *Service) queueForUser(app core.App, kind, key string, user *core.Record, priority int, expires time.Duration) error {
-	if !s.On() {
-		return nil
-	}
 	return app.RunInTransaction(func(tx core.App) error {
+		// Inside the transaction, so it can't slip in behind TurnOff's.
+		if !s.On() {
+			return nil
+		}
 		// A waiting email is only moved up, so the caps don't apply to it.
 		waiting, err := s.q.HasWaiting(tx, key)
 		if err != nil {
@@ -89,18 +101,20 @@ func (s *Service) queueForUser(app core.App, kind, key string, user *core.Record
 				log.Printf("Not sending another %s email to user %s: they've had %d in a day.", kind, user.Id, n)
 				return nil
 			}
-			if kind == kindVerify {
-				if n, err = s.q.CountSince(tx, dbx.HashExp{"kind": kindVerify}, time.Hour); err != nil {
+			// Anyone can make unconfirmed accounts, so what they can send is capped for the whole
+			// board. A confirmed account's reset is never stopped by it.
+			if kind == kindVerify || !user.Verified() {
+				if n, err = s.q.CountSince(tx, dbx.HashExp{"kind": kind}, time.Hour); err != nil {
 					return err
 				}
-				if n >= verifiesAnHour {
+				if n >= boardAnHour {
 					log.Printf("Not sending a %s email to user %s: the board has sent %d in an hour.", kind, user.Id, n)
 					return nil
 				}
 			}
 		}
 		_, err = s.q.EnqueueOnce(tx, jobs.Spec{Kind: kind, Key: key, Priority: priority,
-			Payload: payload{User: user.Id}, ExpiresAt: s.q.Now().Add(expires)}, resendCooldown)
+			Payload: payload{User: user.Id, Revision: revision(user)}, ExpiresAt: s.q.Now().Add(expires)}, resendCooldown)
 		return err
 	})
 }
@@ -108,16 +122,18 @@ func (s *Service) queueForUser(app core.App, kind, key string, user *core.Record
 // QueueInvite queues the email that invites superuser to the team. inviter may be nil. Invites
 // have no cooldown and no cap.
 func (s *Service) QueueInvite(app core.App, superuser, inviter *core.Record) error {
-	if !s.On() {
-		return nil
-	}
-	p := payload{Superuser: superuser.Id}
+	p := payload{Superuser: superuser.Id, Revision: revision(superuser)}
 	if inviter != nil {
 		p.Inviter = inviter.Id
 	}
-	_, err := s.q.EnqueueOnce(app, jobs.Spec{Kind: kindInvite, Key: "invite:" + superuser.Id, Priority: priorityUrgent,
-		Payload: p, ExpiresAt: s.q.Now().Add(team.InviteValidity)}, 0)
-	return err
+	return app.RunInTransaction(func(tx core.App) error {
+		if !s.On() {
+			return nil
+		}
+		_, err := s.q.EnqueueOnce(tx, jobs.Spec{Kind: kindInvite, Key: "invite:" + superuser.Id, Priority: priorityUrgent,
+			Payload: p, ExpiresAt: s.q.Now().Add(team.InviteValidity)}, 0)
+		return err
+	})
 }
 
 // mailTo is an email ready to be written: who gets it, the page its button opens (with the
@@ -153,6 +169,9 @@ func (s *Service) prepareReset(p payload) (mailTo, error) {
 	if u.GetBool("banned") {
 		return mailTo{}, jobs.Skip{Reason: "banned"}
 	}
+	if revision(u) != p.Revision {
+		return mailTo{}, errPasswordChanged
+	}
 	token, err := u.NewPasswordResetToken()
 	return mailTo{to: u.Email(), path: team.ResetPath + token}, err
 }
@@ -161,6 +180,9 @@ func (s *Service) prepareInvite(p payload) (mailTo, error) {
 	su, err := s.find(core.CollectionNameSuperusers, p.Superuser)
 	if err != nil {
 		return mailTo{}, err
+	}
+	if revision(su) != p.Revision {
+		return mailTo{}, errPasswordChanged
 	}
 	m := mailTo{to: su.Email(), inviter: "An admin"}
 	if p.Inviter != "" {

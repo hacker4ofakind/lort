@@ -172,27 +172,32 @@ func (q *Queue) Enqueue(app core.App, s Spec) (string, error) {
 }
 
 func (q *Queue) insert(app core.App, lane, state string, s Spec) (string, error) {
-	payload := []byte("{}")
-	if s.Payload != nil {
-		var err error
-		if payload, err = json.Marshal(s.Payload); err != nil {
-			return "", err
-		}
+	payload, err := encode(s.Payload)
+	if err != nil {
+		return "", err
 	}
 	if s.RunAt.IsZero() {
 		s.RunAt = q.Now()
 	}
 	id := core.GenerateDefaultRandomId()
-	_, err := exec(app, `INSERT INTO jobs (id, kind, lane, [[key]], payload, priority, runAt, expiresAt, attempts, state, lastError, created, updated)
+	_, err = exec(app, `INSERT INTO jobs (id, kind, lane, [[key]], payload, priority, runAt, expiresAt, attempts, state, lastError, created, updated)
 		VALUES ({:id}, {:kind}, {:lane}, {:key}, {:payload}, {:priority}, {:runAt}, {:expiresAt}, 0, {:state}, '', {:now}, {:now})`,
-		dbx.Params{"id": id, "kind": s.Kind, "lane": lane, "key": s.Key, "payload": string(payload), "priority": s.Priority,
+		dbx.Params{"id": id, "kind": s.Kind, "lane": lane, "key": s.Key, "payload": payload, "priority": s.Priority,
 			"runAt": stamp(s.RunAt), "expiresAt": stamp(s.ExpiresAt), "state": state, "now": q.now()})
 	return id, err
 }
 
-// EnqueueOnce keeps at most one waiting job per key. If one is queued it is moved to s.RunAt
-// (now by default) and its expiry extended instead of adding another. Otherwise a job is added,
-// unless one with the same key was created within cooldown.
+func encode(payload any) (string, error) {
+	if payload == nil {
+		return "{}", nil
+	}
+	b, err := json.Marshal(payload)
+	return string(b), err
+}
+
+// EnqueueOnce keeps at most one unfinished job per key. If one is queued or running it gets s's
+// payload, run time (now by default) and expiry instead of another being added. Otherwise a job
+// is added, unless one with the same key was created within cooldown.
 func (q *Queue) EnqueueOnce(app core.App, s Spec, cooldown time.Duration) (added bool, err error) {
 	if s.Key == "" {
 		return false, errors.New("jobs: EnqueueOnce needs a key")
@@ -202,9 +207,13 @@ func (q *Queue) EnqueueOnce(app core.App, s Spec, cooldown time.Duration) (added
 		runAt = q.Now()
 	}
 	err = app.RunInTransaction(func(tx core.App) error {
-		moved, err := exec(tx, `UPDATE jobs SET runAt = {:runAt}, expiresAt = {:expiresAt}, updated = {:now}
-			WHERE [[key]] = {:key} AND state = 'queued'`,
-			dbx.Params{"runAt": stamp(runAt), "expiresAt": stamp(s.ExpiresAt), "now": q.now(), "key": s.Key})
+		payload, err := encode(s.Payload)
+		if err != nil {
+			return err
+		}
+		moved, err := exec(tx, `UPDATE jobs SET payload = {:payload}, runAt = {:runAt}, expiresAt = {:expiresAt}, updated = {:now}
+			WHERE [[key]] = {:key} AND state IN ('queued', 'running')`,
+			dbx.Params{"payload": payload, "runAt": stamp(runAt), "expiresAt": stamp(s.ExpiresAt), "now": q.now(), "key": s.Key})
 		if err != nil || moved > 0 {
 			return err
 		}
@@ -231,10 +240,10 @@ func (q *Queue) CountSince(app core.App, where dbx.HashExp, d time.Duration) (in
 	return n, err
 }
 
-// HasWaiting reports whether a job with this key is queued.
+// HasWaiting reports whether a job with this key is queued or running.
 func (q *Queue) HasWaiting(app core.App, key string) (bool, error) {
 	var n int
-	err := app.DB().Select("COUNT(*)").From("jobs").Where(dbx.HashExp{"key": key, "state": "queued"}).Row(&n)
+	err := app.DB().Select("COUNT(*)").From("jobs").Where(dbx.HashExp{"key": key, "state": []any{"queued", "running"}}).Row(&n)
 	return n > 0, err
 }
 
@@ -244,9 +253,10 @@ func (q *Queue) CancelKey(app core.App, key string) (int, error) {
 		dbx.Params{"now": q.now(), "key": key})
 }
 
-// CancelLane cancels every queued job in a lane. A job already running finishes.
+// CancelLane cancels every queued and running job in a lane. A try already under way finishes,
+// and is saved if it ends the job, but it is never queued again.
 func (q *Queue) CancelLane(app core.App, lane string) (int, error) {
-	return exec(app, `UPDATE jobs SET state = 'cancelled', updated = {:now} WHERE state = 'queued' AND lane = {:lane}`,
+	return exec(app, `UPDATE jobs SET state = 'cancelled', updated = {:now} WHERE state IN ('queued', 'running') AND lane = {:lane}`,
 		dbx.Params{"now": q.now(), "lane": lane})
 }
 
@@ -536,13 +546,16 @@ func (q *Queue) finish(r *row, state string, attempts int, lastError string, run
 		lastError = string(rs[:maxError])
 	}
 	p := dbx.Params{"id": r.ID, "state": state, "attempts": attempts, "lastError": lastError, "now": q.now()}
-	set := ""
+	set, where := "", " WHERE id = {:id}"
 	if !runAt.IsZero() {
 		set, p["runAt"] = ", runAt = {:runAt}", stamp(runAt)
 	}
+	if state == "queued" {
+		where += " AND state = 'running'" // CancelLane may have cancelled it during the try
+	}
 	var err error
 	for try := range 3 {
-		if _, err = exec(q.app, `UPDATE jobs SET state = {:state}, attempts = {:attempts}, lastError = {:lastError}, updated = {:now}`+set+` WHERE id = {:id}`, p); err == nil {
+		if _, err = exec(q.app, `UPDATE jobs SET state = {:state}, attempts = {:attempts}, lastError = {:lastError}, updated = {:now}`+set+where, p); err == nil {
 			break
 		}
 		time.Sleep(time.Duration(try+1) * 100 * time.Millisecond)

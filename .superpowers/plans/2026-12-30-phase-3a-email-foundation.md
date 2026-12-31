@@ -573,3 +573,17 @@ Round one (report on `32348a1`): 22 of 25 checks passed. MV-11, MV-21 and MV-22 
 - **Round two** (report on `0444e95`): all 12 checks passed, with one finding fixed since. "Invite sent" ran off a 375px screen when the address was long. `DialogContent`'s column can now shrink and dialog titles and descriptions break long words, so this holds for every dialog. The invite e2e test uses a long address and measures the dialog at 375px.
 - **Final checks:** `gofmt` on the changed files, `go vet`, `go test ./...`, `pnpm typecheck`, `lint` and `test` (273), `test/wrapper.test.sh` (18), `test/container.sh` on a fresh image (50) and the full `pnpm e2e` from source in both themes (128 of 128) all pass. Not run: e2e against the image and the PowerShell wrapper tests.
 - **Left for later:** on phones, the dashboard menu's first Escape can close a tooltip instead of the menu, and the menu stays open after choosing a section. Neither is from this phase. At 768px, longer board names are cut inside their field.
+
+### Differences after review rounds
+
+Round one (CodeRabbit-Plus on `1d9fdaf`): eight findings, seven fixed, one declined.
+
+- **A board cap on reset emails** (Key Decisions, "Caps on account emails"): resets for **unconfirmed** accounts are refused once the board has queued 30 resets in the last hour. Confirmed accounts are never refused by it, so junk accounts can't block a real person's recovery. `verifiesAnHour` is now `boardAnHour`.
+- **Changed passwords:** a reset or invite job's payload also holds `revision`, a hash of the record's `tokenKey`. If the password changed since it was asked for, the job is skipped, so a used invite or an already reset password gets no fresh link. Asking again updates a waiting job's payload.
+- **One unfinished job per key:** `EnqueueOnce` and `HasWaiting` count `running` jobs as well as queued ones (Key Decisions, "One waiting job per key"), so a resend during a try can't send twice.
+- **Turning email off:** `CancelLane` cancels running jobs too, and a cancelled job is never queued again. A try already under way still finishes, and is saved as done if it succeeds. Both enqueue paths check `On()` inside their transaction.
+- **Provider** (Task list and `GET /api/lort/email`): `resend` now means host, port and username all match the preset, so "Other SMTP" pointed at `smtp.resend.com` on another port stays "Other SMTP".
+- **`.env` permissions:** `envfile.Write` removes group and other access from `.env` and `.env.previous` before writing into them, and refuses if it can't. Windows ACLs are left alone.
+- **`/reset-password`** drops this browser's saved session when it belongs to the account whose password was just reset.
+- **Declined, "require an encryption key before saving a password":** spec 1.4 says that with `LORT_TLS=off` and no key (local development) settings stay plaintext until a key is added. Setup always writes a key.
+- **CI:** `TestCheckGivesUp` set the fake mail server's `Silent` without its lock, which the race detector caught.

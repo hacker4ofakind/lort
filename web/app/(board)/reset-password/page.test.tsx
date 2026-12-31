@@ -8,22 +8,52 @@ import { fakeToken } from "@/test/session"
 
 const confirmPasswordReset = vi.fn()
 const { features } = vi.hoisted(() => ({ features: { email: true } }))
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams({ token: fakeToken({ email: "mara@example.com", exp: 1 }) }) }))
+const { authStore } = vi.hoisted(() => ({ authStore: { token: "", record: null as null | { id: string }, clear: vi.fn() } }))
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams({ token: fakeToken({ id: "u1", email: "mara@example.com", exp: 1 }) }) }))
 vi.mock("@/app/providers", () => ({ useConfig: () => ({ ...DEFAULT_CONFIG, features: { ...DEFAULT_CONFIG.features, ...features } }) }))
-vi.mock("@/lib/pocketbase", () => ({ pb: { collection: () => ({ confirmPasswordReset }) } }))
+vi.mock("@/lib/pocketbase", () => ({ pb: { authStore, collection: () => ({ confirmPasswordReset }) } }))
 
-beforeEach(() => void (features.email = true))
+beforeEach(() => {
+  features.email = true
+  authStore.token = ""
+  authStore.record = null
+  authStore.clear.mockReset()
+})
 
-async function submitRefusedWith(response: object, status = 400) {
-  confirmPasswordReset.mockRejectedValueOnce(new ClientResponseError({ status, response }))
+async function submit() {
   render(<ResetPasswordPage />)
   await userEvent.type(screen.getByLabelText("New password"), "correct horse")
   await userEvent.type(screen.getByLabelText("Type it again"), "correct horse")
   await userEvent.click(screen.getByRole("button", { name: "Save password" }))
 }
+async function submitRefusedWith(response: object, status = 400) {
+  confirmPasswordReset.mockRejectedValueOnce(new ClientResponseError({ status, response }))
+  await submit()
+}
+/** Signs in as `id`, resets u1's password, and says whether that session was dropped. */
+async function resetSignedInAs(id: string, during = () => {}) {
+  authStore.token = "old"
+  authStore.record = { id }
+  confirmPasswordReset.mockImplementationOnce(async () => during())
+  await submit()
+  await screen.findByRole("heading", { name: "You're all set" })
+  return authStore.clear.mock.calls.length > 0
+}
 const tokenRefused = { data: { token: { code: "validation_invalid_token", message: "Invalid or expired token." } } }
 
 describe("ResetPasswordPage", () => {
+  it("signs out the session the new password ended", async () => {
+    expect(await resetSignedInAs("u1")).toBe(true)
+  })
+
+  it("leaves someone else signed in", async () => {
+    expect(await resetSignedInAs("u2")).toBe(false)
+  })
+
+  it("leaves a sign-in made while the password was saving", async () => {
+    expect(await resetSignedInAs("u1", () => void (authStore.token = "new"))).toBe(false)
+  })
+
   it("asks for a retry, not a new link, when the password can't be saved", async () => {
     await submitRefusedWith({ message: "Failed to set new password.", data: {} })
     expect(await screen.findByText("We couldn't save your new password. Please try again.")).toBeInTheDocument()
