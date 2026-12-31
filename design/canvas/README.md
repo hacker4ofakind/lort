@@ -15,3 +15,5 @@ CSS variables are the tokens in `DESIGN.md`.
 | `D-` | Admin dashboard pages |
 | `S-` | Loading skeletons |
 | `L-` | Light-theme versions |
+
+Added since: `D-Settings-Email` (Settings → Email states, its dialogs and the invite) and `P-Email` (the account emails).

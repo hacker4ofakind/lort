@@ -25,7 +25,7 @@ You need:
 
    On Windows, run `./setup.ps1` in PowerShell 7.4 or later.
 
-3. Setup checks your machine and builds the image (a few minutes the first time). Then it asks for your board's address, checking its DNS record, and an email and password for your admin account. Your settings go into `.env` in this folder; the password doesn't.
+3. Setup checks your machine and builds the image (a few minutes the first time). Then it asks for your board's address, checking its DNS record, whether to send emails, and an email and password for your admin account. Your settings go into `.env` in this folder; the admin password doesn't.
 4. Run the `docker run` line setup prints at the end. Then open your board, and sign in to `/dashboard` with your admin account.
 
 That's it. Setup picks how Lort meets the internet:
@@ -34,6 +34,16 @@ That's it. Setup picks how Lort meets the internet:
 - **Ports taken (you already run nginx or Caddy):** Lort listens on `127.0.0.1:4052`. Setup prints a ready-to-paste nginx block, a Caddy block, and a one-line prompt you can hand to your coding agent.
 
 Running setup again offers each saved answer, so you can change one thing and keep the rest. If Lort is already running, or a stopped `lort` container is still around, setup tells you to remove it before running the new line. Your data stays in the `lort_data` volume.
+
+### Email (optional)
+
+With email on, people can confirm their address and reset a forgotten password, and admin invites arrive by email. Without it, all of that stays hidden and the board works the same.
+
+Setup asks "Send emails?" and walks you through [Resend](https://resend.com), which is free for small boards: add your domain, add its DNS records, and paste an API key. To use any other mail server, type `smtp` instead of a key and enter its host, port, username, password and sender. You can also set it up, change it or turn it off later in Settings → Email.
+
+The answers go into `.env` (`LORT_EMAIL_FROM` with `LORT_RESEND_KEY`, or with `LORT_SMTP_HOST`, `LORT_SMTP_PORT`, `LORT_SMTP_USERNAME` and `LORT_SMTP_PASSWORD`). They only turn email on the first time: once it has been set up or turned off in Settings, Settings wins.
+
+Lort encrypts the connection whenever the server offers it, and refuses a public mail server that doesn't. When your provider's daily limit is reached, emails wait and go out once it resets.
 
 ### Keep `.env` safe
 
@@ -105,6 +115,8 @@ The Playwright suite starts its own servers from the source:
 cd web && pnpm e2e
 ```
 
+It needs ports 3000, 4052, 2525 and 2526. If another project is using 3000, set `LORT_E2E_WEB_PORT` to a free port. `node e2e/mail-sink.mjs` (in `web/`) is the mail server the suite uses. Run it by hand to try email locally: in Settings → Email pick Other SMTP with host `127.0.0.1` and port `2525`, then read the emails at http://127.0.0.1:2526/messages.
+
 Or run it against a built image, the way CI does:
 
 ```bash
@@ -125,7 +137,7 @@ cd web && LORT_E2E_CONTAINER=1 pnpm e2e
 
 ## Status
 
-Lort is early. Phases 1, 2A and 2B work today: the public board and request pages, accounts, the dashboard with triage and merging, the public roadmap (with a shipped list) and a drag-and-drop roadmap in the dashboard, the changelog (a Notion-style editor with scheduling in the dashboard, public posts with link previews), settings for branding, boards, tags, the roadmap and the team, and this setup. Changelog posts aren't emailed yet. Next up is email, webhooks and an MCP server, voice dictation, the embeddable widget and backups.
+Lort is early. Phases 1, 2A, 2B and 3A work today: the public board and request pages, accounts, the dashboard with triage and merging, the public roadmap (with a shipped list) and a drag-and-drop roadmap in the dashboard, the changelog (a Notion-style editor with scheduling in the dashboard, public posts with link previews), account emails (confirming an address, password resets and admin invites), settings for branding, boards, tags, the roadmap, the team and email, and this setup. Changelog posts and shipped ideas aren't emailed yet: that's next, then webhooks and an MCP server, voice dictation, the embeddable widget and backups.
 
 ## Licence
 

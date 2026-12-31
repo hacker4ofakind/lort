@@ -21,6 +21,7 @@ const go = spawn("go", ["run", "."], {
     ...process.env,
     LORT_DATA: data,
     LORT_URL: "http://localhost:4052",
+    LORT_WEB_URL: `http://127.0.0.1:${process.env.LORT_E2E_WEB_PORT ?? "3000"}`,
     ...admin,
   },
 })

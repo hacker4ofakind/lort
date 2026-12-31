@@ -64,6 +64,11 @@ export function AuthForm({ onSignedIn, onSigningUp, initialMode = "signup", head
   const errors = validateAuth(email, password, mode)
   const show = (f: keyof AuthErrors) => (submitted || touched[f] ? errors[f] : undefined)
   const signup = mode === "signup"
+  // A field left empty says nothing until submit. Its error would push the links below it down
+  // while one of them is being pressed, and the click would be lost.
+  const leave = (f: keyof AuthErrors, value: string) => {
+    if (value) setTouched((t) => ({ ...t, [f]: true }))
+  }
 
   const submit = async () => {
     setSubmitted(true)
@@ -122,7 +127,7 @@ export function AuthForm({ onSignedIn, onSigningUp, initialMode = "signup", head
             value={email}
             aria-invalid={!!show("email")}
             onChange={(e) => setEmail(e.target.value)}
-            onBlur={() => setTouched((t) => ({ ...t, email: true }))}
+            onBlur={() => leave("email", email)}
           />
           <FieldError>{show("email")}</FieldError>
         </Field>
@@ -135,7 +140,7 @@ export function AuthForm({ onSignedIn, onSigningUp, initialMode = "signup", head
             value={password}
             aria-invalid={!!show("password")}
             onChange={(e) => setPassword(e.target.value)}
-            onBlur={() => setTouched((t) => ({ ...t, password: true }))}
+            onBlur={() => leave("password", password)}
           />
           {show("password") ? (
             <FieldError>{show("password")}</FieldError>

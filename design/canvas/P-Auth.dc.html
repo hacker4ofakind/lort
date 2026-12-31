@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sign up and verify email</title>
+<title>Sign up, verify and reset</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="ds/lort/tokens.css">
 <link rel="stylesheet" href="ds/lort/components/bundle.css">
@@ -24,7 +24,7 @@ a{color:inherit;text-decoration:none}
 .au-caption{font-size:12px;font-weight:700;color:var(--muted);text-align:center}
 </style>
 </helmet>
-<div data-theme="dark" style="min-height: 900px; display: flex; align-items: center; justify-content: center; gap: 56px; flex-wrap: wrap; background: var(--ground); color: var(--ink); font-family: var(--font-sans); padding: 40px 16px; box-sizing: border-box">
+<div data-theme="dark" style="min-height: 1700px; display: flex; align-items: flex-start; align-content: flex-start; justify-content: center; gap: 56px; flex-wrap: wrap; background: var(--ground); color: var(--ink); font-family: var(--font-sans); padding: 40px 16px; box-sizing: border-box">
   <div style="display: flex; flex-direction: column; gap: 12px">
     <span class="au-caption">1 · Sign up</span>
     <form class="au-card">
@@ -56,9 +56,75 @@ a{color:inherit;text-decoration:none}
       </div>
     </section>
   </div>
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <span class="au-caption">3 · Sign in (the link only when email is on)</span>
+    <form class="au-card">
+      <div><h1 class="title" style="margin: 0; font-size: 26px; line-height: 31px">Welcome back</h1><p style="margin: 8px 0 0; font-size: 15px; line-height: 22px; color: var(--ink-2)">Sign in to suggest ideas and vote.</p></div>
+      <div><label class="au-label" for="au-se">Email</label><input id="au-se" class="au-field" type="email" value="luk@hey.com" autocomplete="email"></div>
+      <div><label class="au-label" for="au-sp">Password</label><input id="au-sp" class="au-field" type="password" autocomplete="current-password"><p style="margin: 8px 0 0 18px; font-size: 13px"><a href="#" style="color: var(--primary-text); font-weight: 600">Forgot your password?</a></p></div>
+      <x-import component-from-global-scope="Lort.Button" variant="primary" style="width: 100%">Sign in</x-import>
+      <p style="margin: 0; font-size: 14px; color: var(--muted); text-align: center">New here? <a href="#" style="color: var(--primary-text); font-weight: 600">Create an account</a></p>
+    </form>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <span class="au-caption">4 · Forgot your password, after sending</span>
+    <form class="au-card">
+      <div><h1 class="title" style="margin: 0; font-size: 26px; line-height: 31px">Forgot your password?</h1><p style="margin: 8px 0 0; font-size: 15px; line-height: 22px; color: var(--ink-2)">Enter your email and we’ll send you a link to choose a new one.</p></div>
+      <div><label class="au-label" for="au-fe">Email</label><input id="au-fe" class="au-field" type="email" value="luk@hey.com" autocomplete="email"></div>
+      <p role="status" style="margin: 0; font-size: 15px; line-height: 23px; color: var(--ink-2)">If there’s an account for luk@hey.com, a link is on its way. It works for 30 minutes.</p>
+      <div style="opacity: 0.5"><x-import component-from-global-scope="Lort.Button" variant="primary" style="width: 100%">Send the link (48 s)</x-import></div>
+      <p style="margin: 0; font-size: 14px; text-align: center"><a href="#" style="color: var(--primary-text); font-weight: 600">Back to sign in</a></p>
+    </form>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <span class="au-caption">5 · Confirmed on another device</span>
+    <section class="au-card">
+      <div style="text-align: center"><h1 class="title" style="margin: 0; font-size: 26px; line-height: 31px">Check your inbox</h1><p role="status" style="margin: 10px 0 0; font-size: 15px; line-height: 23px; color: var(--ink-2)">Your email is confirmed.</p></div>
+      <x-import component-from-global-scope="Lort.Button" variant="primary" style="width: 100%">Continue</x-import>
+    </section>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <span class="au-caption">6 · /verify, from the email</span>
+    <section class="au-card">
+      <h1 class="title" style="margin: 0; font-size: 26px; line-height: 31px">Confirm your email</h1>
+      <p style="margin: 0; font-size: 15px; line-height: 22px; color: var(--ink-2)">Press the button to confirm this address is yours.</p>
+      <x-import component-from-global-scope="Lort.Button" variant="primary" style="width: 100%">Confirm my email</x-import>
+    </section>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <span class="au-caption">7 · /verify, confirmed</span>
+    <section class="au-card">
+      <h1 class="title" style="margin: 0; font-size: 26px; line-height: 31px">Your email is confirmed</h1>
+      <p style="margin: 0; font-size: 15px; line-height: 22px; color: var(--ink-2)">Thanks! You’re all set.</p>
+      <x-import component-from-global-scope="Lort.Button" variant="secondary" style="width: 100%">Back to the board</x-import>
+    </section>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <span class="au-caption">8 · /verify, old link (signed in)</span>
+    <section class="au-card">
+      <h1 class="title" style="margin: 0; font-size: 26px; line-height: 31px">This link has expired</h1>
+      <x-import component-from-global-scope="Lort.Button" variant="secondary" style="width: 100%">Send a new one</x-import>
+      <x-import component-from-global-scope="Lort.Button" variant="secondary" style="width: 100%">Back to the board</x-import>
+    </section>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <span class="au-caption">9 · /reset-password, old link</span>
+    <section class="au-card">
+      <h1 class="title" style="margin: 0; font-size: 26px; line-height: 31px">This link has expired</h1>
+      <p style="margin: 0; font-size: 15px; line-height: 22px; color: var(--ink-2)">Reset links work once, for 30 minutes.</p>
+      <x-import component-from-global-scope="Lort.Button" variant="primary" style="width: 100%">Send a new link</x-import>
+    </section>
+  </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1700}}'>
 class Component extends DCLogic {
   renderVals() { return {}; }
 }

@@ -7,7 +7,9 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary font-bold text-primary-foreground hover:bg-primary/90",
+        // Hover moves away from the text colour (darker under white, lighter under ink), so it never loses contrast.
+        default:
+          "bg-primary font-bold text-primary-foreground hover:bg-[color-mix(in_oklab,var(--primary),oklch(from_var(--primary-foreground)_calc(1_-_l)_0_0)_10%)]",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklab,var(--secondary),var(--foreground)_6%)] aria-expanded:bg-[color-mix(in_oklab,var(--secondary),var(--foreground)_6%)]",
         outline:

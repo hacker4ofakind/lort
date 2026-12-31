@@ -84,7 +84,10 @@ function EmailForm({ status: opened, onDone }: { status: EmailStatus; onDone: ()
   const input: EmailInput = { provider, from: from.trim(), secret: provider === "resend" ? key : password, host: host.trim(), port: Number(port), username: username.trim() }
   const errors = validateEmailSetup(input, s)
   const problem = (f: FieldName) => (submitted || touched[f] ? errors[f] : undefined)
-  const blur = (f: FieldName) => () => setTouched((t) => ({ ...t, [f]: true }))
+  // A field left empty says nothing until submit: its error would move the buttons mid-click.
+  const blur = (f: FieldName) => (e: React.FocusEvent<HTMLInputElement>) => {
+    if (e.target.value) setTouched((t) => ({ ...t, [f]: true }))
+  }
   const savedHint = keepsSecret(s, input) ? "Saved. Leave empty to keep it." : undefined
 
   // router.refresh() re-renders the server layout, which reads whether email is on from X-Lort-Config.

@@ -369,7 +369,7 @@ func CheckResendKey(ctx context.Context, key string) (domains []Domain, sendOnly
 **Tests (behaviours):** sign up → email → confirm → verified; forgot → email → new password works; invite → email → dashboard; quota mode pauses and later resumes; axe on every new screen and dialog in both themes.
 **Done when:** `pnpm e2e` passes locally, and all CI jobs pass.
 
-- [ ] Task 7 complete
+- [x] Task 7 complete
 
 ## Manual Verification Checklist
 
@@ -529,3 +529,26 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 ## Implementation Notes
 
 (The executor fills this in: what was built, deviations, review rounds, verification, and what 3B needs.)
+
+### Differences in execution
+
+Interfaces later work uses, beyond the plan's:
+- **`jobs`:** a handler can return `jobs.Skip{Reason}` to end a job as `done` without its work having happened (the check before sending failed). The reason goes in `lastError`, so `broken` only counts real sends as a success. New: `Broken(lane)`, `RecordDone(app, lane, kind)`, `HasWaiting`, `CountSince`, `RunDue` (tests) and `Cleanup`. `Enqueue` returns an error for a kind nobody handles; a stored job whose kind has gone fails with `no handler`.
+- **`mail.Bind(app, service)`** holds every email hook, including the one that queues the verification after a sign-up, so `internal/hooks` is unchanged.
+- **`team.InvitePath`, `ResetPath`, `VerifyPath`** are the token pages' addresses. `web.KeepTokensOutOfLogs` and the `no-referrer` rule share one list (`holdsToken` in `web.go`): add 3B's unsubscribe page there if its address holds a token.
+- **Web:** `AuthForm` also takes `onSigningUp(email)`, called after the account exists and before it is signed in, because `onSignedIn` comes too late to stop the suggestion form flashing. `refreshUser()` (`lib/auth.ts`) replaces the SDK's `authRefresh()`, whose late answer could sign someone back in after they signed out. `AlertBar`/`AlertRow` are the shared banner layout, `emailProblem` (`lib/email.ts`) the shared address check, and `SendButton`/`useSendCooldown` the 60-second button.
+
+Behaviour that differs or that the plan left open:
+- **Queue, one job holding the lane:** besides `runAt` at the end of the pause, a job that pauses its lane twice running waits 5 seconds more. Otherwise a priority-0 job would go first after every pause, for up to an invite's 7 days.
+- **Queue, `Reset` during a send:** a try that began before `Reset` doesn't pause the lane or count as a failure; its job runs again at once. `Reset(retryNow)` moves only jobs that were tried before (an attempt or a `lastError`), so 3B's delayed jobs keep their time.
+- **Cleanup** keeps each lane's latest success past 7 days, or an older failure would make `broken` true again.
+- **Error classes:** a reply that names a rate limit ("Rate limit exceeded") is `rate`, although `limit exceeded` also matches, unless it also mentions a quota or a daily, monthly or sending limit. The `recipient` wording isn't looked for in the greeting or the sign-in.
+- **`SendTest`** answers `You just sent a test email. Try again in a few seconds.` during its cooldown. Other sentences the plan had no text for: `Enter your Resend API key.`, `Enter the password for this mail server.`, `Enter your mail server's address and port.`, `Email is off. Set it up first.`
+- **Wizard, saying No to the saved sender** asks `Set up a different email sender instead?` (default No), which is how a saved one is changed. **MV-19's second run has this one extra question: press Enter.**
+- **Inline errors on blur** only show for a field that has something in it. An error appearing under an empty field moved "Sign in" and "Forgot your password?" while they were being clicked, and the click was lost. "Sign in" already had this bug.
+- **`/verify` with an old link when the signed-in address is already confirmed** says so instead of offering a new email.
+- **`/reset-password` with a refused link** replaces the form with `This link has expired`, because retrying can't work. With email off it says to ask the team.
+- **The intro on `/feedback`** ("tells you when it ships") stays: it's the spec's text and doesn't mention email.
+- **Designs:** the states of Settings → Email, its dialogs, the banner and the new invite are on a board of their own, `D-Settings-Email`, instead of inside `D-Settings`, which stays one coherent page. `D-Settings`' email row and `P-Auth`'s first two cards keep the 3B wording, which 3B switches to.
+- **e2e:** `LORT_E2E_WEB_PORT` moves Next off port 3000.
+- **Primary button hover** (`components/ui/button.tsx`): it faded towards the page, which dropped white text on the default pink below 4.5:1 in light. It now shifts away from the text colour instead. The bug was older; axe found it in the new dialogs.
