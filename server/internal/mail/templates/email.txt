@@ -5,5 +5,5 @@
 {{.Note}}
 {{end}}
 --
-{{.AppName}}
+{{.BoardName}}
 {{.Board}}

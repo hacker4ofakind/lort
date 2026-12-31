@@ -598,3 +598,13 @@ Round two (on `1d468d1`): seven findings, five fixed, two declined, one declined
 - **Declined, rows queued before `revision`:** the `jobs` collection is new in this phase, so no released board has any.
 - **Declined, saving the chosen provider:** "Other SMTP" with Resend's host, port and username is the Resend preset, and checking it as Resend is right.
 - **CI:** one test file in round one's commit wasn't gofmt-clean.
+
+### Differences after polish
+
+The owner passed MV-23 (real Resend) and asked for the emails to read as coming from the app's feedback board, not the app. This replaces the wording in **Exact Values → Emails** and MV-2.
+
+- Every email calls its sender `<App> feedback board` (`brand.BoardName()` in `mail/render.go`): the From name, the header, the footer (`Sent by the <App> feedback board.`) and the plain-text signature. 3B's emails should use it too.
+- With a logo, the header is the logo with `<App> feedback board` under it.
+- Subjects: `Confirm your email for the <App> feedback board`, `Reset your <App> feedback board password`, `<Name> invited you to the <App> feedback board team`, `Email works on the <App> feedback board`.
+- Body lines: `Didn't sign up for the <App> feedback board?…`, `…your account on the <App> feedback board.…`, `The <App> feedback board runs on Lort.`
+- `P-Email` shows the new wording, on the canvas and in `design/canvas/`.

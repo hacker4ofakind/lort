@@ -32,7 +32,7 @@ test("sign up, confirm from the email on another device, and the first page noti
   await expectAccessible(page)
 
   const mail = await mailFor(request, email)
-  expect(mail.subject).toBe("Confirm your email for Driftnote")
+  expect(mail.subject).toBe("Confirm your email for the Driftnote feedback board")
   expect(mail.html).toContain("Confirm my email")
 
   const device = await browser.newContext({ colorScheme: test.info().project.use.colorScheme })
@@ -91,7 +91,7 @@ test("a forgotten password is reset from the email, once", async ({ page, reques
   await expect(dialog.getByText(`If there's an account for ${email}, a link is on its way. It works for 30 minutes.`)).toBeVisible()
   await expectAccessible(page)
 
-  const link = linkIn(await mailFor(request, email, "Reset your Driftnote password"), "/reset-password?token=")
+  const link = linkIn(await mailFor(request, email, "Reset your Driftnote feedback board password"), "/reset-password?token=")
   const choose = async (password: string) => {
     await page.goto(link)
     await page.getByLabel("New password").fill(password)
@@ -150,7 +150,7 @@ test("an invite arrives by email and leads into the dashboard", async ({ page, r
   await page.setViewportSize(desktop)
 
   const mail = await mailFor(request, email)
-  expect(mail.subject).toMatch(/ invited you to the Driftnote team$/)
+  expect(mail.subject).toMatch(/ invited you to the Driftnote feedback board team$/)
   const invitee = await browser.newPage()
   await invitee.goto(linkIn(mail, "/dashboard/invite?token="))
   await invitee.getByLabel("Choose a password").fill("correcthorse-sofia")
@@ -193,7 +193,7 @@ test("the settings: wrong details, a test email, and off and on again", async ({
   await clearMail(request)
   await section.getByRole("button", { name: "Send a test email" }).click()
   await expect(page.getByText(`Sent a test email to ${ADMIN.email}.`)).toBeVisible()
-  expect((await mailFor(request, ADMIN.email)).subject).toBe("Email works on Driftnote")
+  expect((await mailFor(request, ADMIN.email)).subject).toBe("Email works on the Driftnote feedback board")
 
   await section.getByRole("button", { name: "Change" }).click()
   await dialog.getByRole("button", { name: "Turn off email" }).click()

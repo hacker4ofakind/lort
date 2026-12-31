@@ -285,7 +285,7 @@ func (s *Service) deliver(ctx context.Context, kind string, m mailTo) error {
 		return err
 	}
 	cfg := s.current.Load()
-	msg, err := buildMessage(b.AppName, cfg.from, m.to, c, time.Now())
+	msg, err := buildMessage(b.BoardName(), cfg.from, m.to, c, time.Now())
 	if err != nil {
 		return err
 	}

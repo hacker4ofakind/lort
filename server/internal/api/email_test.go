@@ -209,7 +209,7 @@ func TestInviteEmail(t *testing.T) {
 	}
 	invite(`{"email":"sofia@driftnote.app","send":true}`, `"emailed":true`)
 	f.queue.RunDue()
-	if m := sink.Mails(); len(m) != 1 || m[0].Subject != "luk invited you to the Driftnote team" {
+	if m := sink.Mails(); len(m) != 1 || m[0].Subject != "luk invited you to the Driftnote feedback board team" {
 		t.Errorf("mails = %+v", m)
 	}
 }

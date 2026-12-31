@@ -35,6 +35,10 @@ type brand struct {
 	Color   string // #rrggbb
 }
 
+// BoardName is what every email calls its sender. The app's name alone reads as the app itself
+// writing, when the account and the link are the feedback board's.
+func (b brand) BoardName() string { return b.AppName + " feedback board" }
+
 // email is what the templates render.
 type email struct {
 	brand
@@ -61,22 +65,22 @@ func compose(kind string, b brand, path, inviter string) (content, error) {
 	}
 	switch kind {
 	case kindVerify:
-		e.Subject = "Confirm your email for " + b.AppName
+		e.Subject = fmt.Sprintf("Confirm your email for the %s", b.BoardName())
 		e.Intro = "Hi, tap the button to confirm this is your email. The link works for 24 hours."
-		e.Note = fmt.Sprintf("Didn't sign up for the %s board? Ignore this email and nothing happens.", b.AppName)
+		e.Note = fmt.Sprintf("Didn't sign up for the %s? Ignore this email and nothing happens.", b.BoardName())
 		e.Button = "Confirm my email"
 	case kindReset:
-		e.Subject = fmt.Sprintf("Reset your %s password", b.AppName)
-		e.Intro = fmt.Sprintf("Someone asked to reset the password for your account on the %s board. The link works for 30 minutes.", b.AppName)
+		e.Subject = fmt.Sprintf("Reset your %s password", b.BoardName())
+		e.Intro = fmt.Sprintf("Someone asked to reset the password for your account on the %s. The link works for 30 minutes.", b.BoardName())
 		e.Note = "Wasn't you? Ignore this email. Your password stays the same."
 		e.Button = "Choose a new password"
 	case kindInvite:
-		e.Subject = fmt.Sprintf("%s invited you to the %s team", oneLine(inviter), b.AppName)
+		e.Subject = fmt.Sprintf("%s invited you to the %s team", oneLine(inviter), b.BoardName())
 		e.Intro = "You can triage requests, reply to people and publish the changelog. Pick a password to get into the dashboard. The link works for 7 days."
-		e.Note = b.AppName + "'s board runs on Lort."
+		e.Note = "The " + b.BoardName() + " runs on Lort."
 		e.Button = "Join the team"
 	case kindTest:
-		e.Subject = "Email works on " + b.AppName
+		e.Subject = "Email works on the " + b.BoardName()
 		e.Intro = "This is the test email you asked for. Everything is set up."
 	default:
 		return content{}, fmt.Errorf("mail: no email called %q", kind)

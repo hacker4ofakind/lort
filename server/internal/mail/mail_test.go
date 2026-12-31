@@ -166,14 +166,14 @@ func TestTheThreeEmails(t *testing.T) {
 				}
 			}
 		}
-		if from, _ := m.Header.AddressList("From"); len(from) != 1 || from[0].Name != "Drift & Note" || from[0].Address != "updates@driftnote.app" {
+		if from, _ := m.Header.AddressList("From"); len(from) != 1 || from[0].Name != "Drift & Note feedback board" || from[0].Address != "updates@driftnote.app" {
 			t.Errorf("From = %v", from)
 		}
 	}
 	for subject, link := range map[string]string{
-		"Confirm your email for Drift & Note":             board + "/verify?token=",
-		"Reset your Drift & Note password":                board + "/reset-password?token=",
-		"<b>Luk</b> invited you to the Drift & Note team": board + "/dashboard/invite?token=",
+		"Confirm your email for the Drift & Note feedback board":         board + "/verify?token=",
+		"Reset your Drift & Note feedback board password":                board + "/reset-password?token=",
+		"<b>Luk</b> invited you to the Drift & Note feedback board team": board + "/dashboard/invite?token=",
 	} {
 		m, ok := bySubject[subject]
 		if !ok {
@@ -181,6 +181,10 @@ func TestTheThreeEmails(t *testing.T) {
 		}
 		if !strings.Contains(m.Text, link) || !strings.Contains(m.HTML, `href="`+link) {
 			t.Errorf("%s: wrong link:\n%s", subject, m.Text)
+		}
+		// The header and the footer both say it is the board writing, not the app.
+		if strings.Count(m.HTML, "Drift &amp; Note feedback board") < 2 || !strings.Contains(m.Text, "\nDrift & Note feedback board\r\n") {
+			t.Errorf("%s: doesn't say it is the feedback board:\n%s", subject, m.Text)
 		}
 		if strings.Contains(m.HTML, "<b>") {
 			t.Errorf("%s: a name wasn't escaped", subject)
@@ -258,8 +262,13 @@ func TestLogoOnlyWhenItIsAPNG(t *testing.T) {
 		}
 		return c.html
 	}
-	if h := html(board + "/logo.png"); !strings.Contains(h, `src="`+board+`/logo.png"`) || !strings.Contains(h, `alt="Driftnote"`) {
+	h := html(board + "/logo.png")
+	if !strings.Contains(h, `src="`+board+`/logo.png"`) || !strings.Contains(h, `alt="Driftnote"`) {
 		t.Error("the logo is missing")
+	}
+	// A logo alone would read as the app writing: the board is named under it.
+	if header, _, _ := strings.Cut(h, "background-color:#ffffff"); !strings.Contains(header, ">Driftnote feedback board<") {
+		t.Errorf("no board name beside the logo:\n%s", header)
 	}
 	if strings.Contains(html(""), "<img") {
 		t.Error("an image without a logo")
