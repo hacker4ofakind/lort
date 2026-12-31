@@ -13,7 +13,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/hook"
+
+	"github.com/hacker4ofakind/lort/server/internal/config"
 )
 
 const unavailable = `<!doctype html><meta charset="utf-8"><title>Starting up</title>
@@ -52,11 +56,11 @@ func Proxy(target *url.URL, config func() string, o ProxyOptions) func(*core.Req
 	p := httputil.NewSingleHostReverseProxy(target)
 	p.Transport = t
 	p.ModifyResponse = func(res *http.Response) error {
-		secure(res.Header, o.HSTS || res.Request.TLS != nil)
+		secure(res.Header, o.HSTS || res.Request.TLS != nil, res.Request.URL.Path)
 		return nil
 	}
 	p.ErrorHandler = func(w http.ResponseWriter, r *http.Request, _ error) {
-		secure(w.Header(), o.HSTS || r.TLS != nil)
+		secure(w.Header(), o.HSTS || r.TLS != nil, r.URL.Path)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Retry-After", "5")
 		w.WriteHeader(http.StatusBadGateway)
@@ -85,15 +89,47 @@ func Proxy(target *url.URL, config func() string, o ProxyOptions) func(*core.Req
 
 var securityHeaders = []string{"X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy", "Strict-Transport-Security"}
 
-func secure(h http.Header, hsts bool) {
+func secure(h http.Header, hsts bool, path string) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "SAMEORIGIN")
 	h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	if holdsToken(path) {
+		h.Set("Referrer-Policy", "no-referrer")
+	}
 	if hsts {
 		h.Set("Strict-Transport-Security", "max-age=31536000")
 	} else {
 		h.Del("Strict-Transport-Security")
 	}
+}
+
+// holdsToken reports whether path is a page whose address carries a sign-in secret (the link
+// from a verification, reset or invite email).
+func holdsToken(path string) bool {
+	switch strings.TrimRight(path, "/") {
+	case "/verify", "/reset-password", "/dashboard/invite":
+		return true
+	}
+	return false
+}
+
+// KeepTokensOutOfLogs keeps those addresses out of PocketBase's request log, which stores full
+// URLs for days: successes aren't logged, and a failure is logged without its query string.
+func KeepTokensOutOfLogs(se *core.ServeEvent) {
+	se.Router.Bind(&hook.Handler[*core.RequestEvent]{
+		Id:       "lortTokenLogs",
+		Priority: apis.DefaultActivityLoggerMiddlewarePriority + 1, // just inside the logger
+		Func: func(e *core.RequestEvent) error {
+			if !holdsToken(e.Request.URL.Path) {
+				return e.Next()
+			}
+			err := apis.SkipSuccessActivityLog().Func(e)
+			bare := *e.Request.URL
+			bare.RawQuery = ""
+			e.Request.URL = &bare
+			return err
+		},
+	})
 }
 
 // Options tune Supervise.
@@ -108,7 +144,7 @@ type Result struct {
 }
 
 // hidden never reach Next. It runs as the same user, so this is hygiene, not isolation.
-var hidden = []string{"LORT_ENCRYPTION_KEY=", "LORT_ADMIN_PASSWORD="}
+var hidden = []string{"LORT_ENCRYPTION_KEY=", "LORT_ADMIN_PASSWORD=", config.ResendKeyEnv + "=", config.SMTPPasswordEnv + "="}
 
 // Supervise runs cmd until ctx ends, restarting it with backoff (1s doubling to 30s)
 // whenever it exits. A run that lasted over a minute resets the backoff. When ctx ends it

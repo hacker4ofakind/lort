@@ -257,7 +257,7 @@ func CheckResendKey(ctx context.Context, key string) (domains []Domain, sendOnly
 
 **Done when:** `go test ./...` passes.
 
-- [ ] Task 2 complete
+- [x] Task 2 complete
 
 ### Task 3: Account email routes
 **Files:** `server/internal/mail/hooks.go`, `server/internal/hooks/hooks.go`, `server/internal/api/email.go`, `server/internal/api/api.go`, `server/internal/team/team.go`, `server/internal/schema/schema.go`
@@ -283,7 +283,7 @@ func CheckResendKey(ctx context.Context, key string) (domains []Domain, sendOnly
 
 **Done when:** `go test ./...` passes.
 
-- [ ] Task 3 complete
+- [x] Task 3 complete
 
 ### Task 4: The setup wizard's email step
 **Files:** `server/internal/setup/emailstep.go`, `setup.go`, `envstep.go`, `terminal.go`, tests, `test/container.sh`

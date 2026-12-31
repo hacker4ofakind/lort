@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pocketbase/pocketbase"
@@ -19,6 +20,8 @@ import (
 	"github.com/hacker4ofakind/lort/server/internal/changelog"
 	"github.com/hacker4ofakind/lort/server/internal/config"
 	"github.com/hacker4ofakind/lort/server/internal/hooks"
+	"github.com/hacker4ofakind/lort/server/internal/jobs"
+	"github.com/hacker4ofakind/lort/server/internal/mail"
 	"github.com/hacker4ofakind/lort/server/internal/proxytrust"
 	"github.com/hacker4ofakind/lort/server/internal/requests"
 	"github.com/hacker4ofakind/lort/server/internal/schema"
@@ -37,6 +40,9 @@ var (
 
 // webGrace is how long Next gets to finish after SIGTERM. Docker waits 10 seconds in all.
 const webGrace = 5 * time.Second
+
+// jobGrace is how long the email or other job in progress gets to finish.
+const jobGrace = 3 * time.Second
 
 func main() {
 	log.SetFlags(log.LstdFlags)
@@ -112,10 +118,14 @@ func register(app core.App, cfg config.Config) {
 	siteCfg := site.NewCache(app)
 	posts := changelog.New(app)
 	posts.BaseURL = cfg.URL
-	posts.AppName = func() string {
+	appName := func() string {
 		c, _ := siteCfg.Get()
 		return c.AppName
 	}
+	posts.AppName = appName
+	queue := jobs.New(app)
+	mailer := mail.NewService(app, queue, cfg.URL, appName)
+	mail.Bind(app, mailer)
 
 	webURL, err := url.Parse(cfg.WebURL)
 	if err != nil {
@@ -155,6 +165,16 @@ func register(app core.App, cfg config.Config) {
 		// only: one bad post must never stop Lort from starting.
 		go publishDue(posts.PublishDue, " at startup")
 
+		if err := mailer.SeedFromEnv(cfg.Email); err != nil {
+			log.Printf("Email stays off: the email lines in .env don't work (%v) Set it up in Settings → Email, or fix .env and restart.", err)
+		}
+		se.App.Cron().MustAdd("lort_jobs_cleanup", "30 4 * * *", func() {
+			if err := queue.Cleanup(); err != nil {
+				log.Printf("Couldn't clear out old jobs: %v", err)
+			}
+		})
+
+		web.KeepTokensOutOfLogs(se)
 		if !cfg.PBAdmin {
 			se.Router.BindFunc(func(e *core.RequestEvent) error {
 				if strings.HasPrefix(e.Request.URL.Path, "/_/") {
@@ -163,9 +183,11 @@ func register(app core.App, cfg config.Config) {
 				return e.Next()
 			})
 		}
-		api.Register(se, api.Deps{Svc: svc, Changelog: posts, Cfg: cfg, Site: siteCfg})
+		api.Register(se, api.Deps{Svc: svc, Changelog: posts, Cfg: cfg, Site: siteCfg, Mail: mailer})
 		se.Router.Any("/{path...}", web.Proxy(webURL, siteCfg.Header, web.ProxyOptions{HSTS: cfg.TLS == "auto", Page: posts.PageMeta}))
 
+		queue.Start()
+		stopWeb := func() {}
 		if len(cfg.WebCmd) > 0 {
 			ctx, cancel := context.WithCancel(context.Background())
 			stopped := make(chan struct{})
@@ -176,12 +198,20 @@ func register(app core.App, cfg config.Config) {
 				log.Print("The web server has stopped.")
 				close(stopped)
 			}()
-			se.App.OnTerminate().BindFunc(func(e *core.TerminateEvent) error {
-				cancel()
-				<-stopped
-				return e.Next()
-			})
+			stopWeb = func() { cancel(); <-stopped }
 		}
+		// Next and the queue stop at the same time, to stay inside Docker's 10 seconds, and both
+		// before Next(), which closes the database.
+		var once sync.Once
+		se.App.OnTerminate().BindFunc(func(e *core.TerminateEvent) error {
+			once.Do(func() {
+				var wg sync.WaitGroup
+				wg.Go(stopWeb)
+				wg.Go(func() { queue.Stop(jobGrace) })
+				wg.Wait()
+			})
+			return e.Next()
+		})
 		return se.Next()
 	})
 }

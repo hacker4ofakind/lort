@@ -57,7 +57,11 @@ func TestSeedFirstAdminIgnoresTheInstaller(t *testing.T) {
 func TestInviteAndRemove(t *testing.T) {
 	app := testutil.NewApp(t)
 	luk := testutil.Superuser(t, app, "luk@driftnote.app")
-	link, err := team.Invite(app, "https://feedback.driftnote.app/", "sofia@driftnote.app")
+	su, err := team.Invite(app, "sofia@driftnote.app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := team.InviteLink("https://feedback.driftnote.app/", su)
 	if err != nil || !strings.HasPrefix(link, "https://feedback.driftnote.app/dashboard/invite?token=") {
 		t.Fatalf("link = %q, %v", link, err)
 	}
@@ -115,7 +119,7 @@ func TestInviteRevokesUnverifiedProfileCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldToken := testutil.Token(t, squatter)
-	if _, err := team.Invite(app, "https://f.example", "sofia@driftnote.app"); err != nil {
+	if _, err := team.Invite(app, "sofia@driftnote.app"); err != nil {
 		t.Fatal(err)
 	}
 	p, _ := app.FindAuthRecordByEmail("users", "sofia@driftnote.app")
@@ -130,15 +134,25 @@ func TestInviteRevokesUnverifiedProfileCredentials(t *testing.T) {
 	}
 }
 
-func TestInviteKeepsVerifiedProfileCredentials(t *testing.T) {
+// Confirming an address proves who reads the inbox, not who chose the password.
+func TestInviteRevokesVerifiedProfileCredentialsOnce(t *testing.T) {
 	app := testutil.NewApp(t)
 	owner := testutil.User(t, app, "sofia@driftnote.app")
-	if _, err := team.Invite(app, "https://f.example", "sofia@driftnote.app"); err != nil {
+	oldToken := testutil.Token(t, owner)
+	if _, err := team.Invite(app, "sofia@driftnote.app"); err != nil {
 		t.Fatal(err)
 	}
 	p, _ := app.FindAuthRecordByEmail("users", "sofia@driftnote.app")
-	if !p.ValidatePassword("correcthorse") || p.TokenKey() != owner.TokenKey() {
-		t.Error("a verified owner should keep their sign-in")
+	if _, err := app.FindAuthRecordByToken(oldToken, core.TokenTypeAuth); err == nil || p.ValidatePassword("correcthorse") {
+		t.Error("the board account's old session or password still works after promotion")
+	}
+	// Someone who is already on the team keeps their session, however often this runs.
+	if _, err := team.Invite(app, "sofia@driftnote.app"); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := app.FindAuthRecordByEmail("users", "sofia@driftnote.app")
+	if again.TokenKey() != p.TokenKey() {
+		t.Error("an existing admin was signed out")
 	}
 }
 

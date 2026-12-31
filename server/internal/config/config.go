@@ -29,7 +29,30 @@ type Config struct {
 	AdminEmail    string
 	AdminPassword string
 	PBAdmin       bool // expose PocketBase's own admin UI at /_/
+	Email         Email
 }
+
+// Email is what .env says about sending email: a sender, and either a Resend key or a server.
+// It only seeds a board whose email was never set up or turned off in Settings.
+type Email struct {
+	From                       string
+	ResendKey                  string
+	Host, Port                 string // Port is as typed; "" means 587
+	SMTPUsername, SMTPPassword string
+}
+
+// The .env lines email uses. Setup writes them and keeps the secrets from Next.
+const (
+	EmailFromEnv    = "LORT_EMAIL_FROM"
+	ResendKeyEnv    = "LORT_RESEND_KEY"
+	SMTPHostEnv     = "LORT_SMTP_HOST"
+	SMTPPortEnv     = "LORT_SMTP_PORT"
+	SMTPUsernameEnv = "LORT_SMTP_USERNAME"
+	SMTPPasswordEnv = "LORT_SMTP_PASSWORD"
+)
+
+// Set reports whether .env asks for email.
+func (e Email) Set() bool { return e.From != "" || e.ResendKey != "" || e.Host != "" }
 
 func FromEnv() Config {
 	c := Config{
@@ -41,6 +64,11 @@ func FromEnv() Config {
 		AdminEmail:    os.Getenv("LORT_ADMIN_EMAIL"),
 		AdminPassword: os.Getenv("LORT_ADMIN_PASSWORD"),
 		PBAdmin:       os.Getenv("LORT_PB_ADMIN") == "1",
+		Email: Email{
+			From: os.Getenv(EmailFromEnv), ResendKey: os.Getenv(ResendKeyEnv),
+			Host: os.Getenv(SMTPHostEnv), Port: os.Getenv(SMTPPortEnv),
+			SMTPUsername: os.Getenv(SMTPUsernameEnv), SMTPPassword: os.Getenv(SMTPPasswordEnv),
+		},
 	}
 	if cmd := os.Getenv("LORT_WEB_CMD"); cmd != "" {
 		c.WebCmd = strings.Fields(cmd)
