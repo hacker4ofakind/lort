@@ -19,6 +19,7 @@ const (
 	Activity   = "activity"
 	Changelogs = "changelogs"
 	Settings   = "settings"
+	Jobs       = "jobs"
 )
 
 const imageMax = 5 << 20
@@ -30,7 +31,7 @@ func Ensure(app core.App) error {
 	return app.RunInTransaction(func(tx core.App) error {
 		steps := []func(core.App) error{
 			ensureUsers, ensureSuperusers, ensureBoards, ensureTags, ensureRequests, ensureVotes,
-			ensureComments, ensureActivity, ensureChangelogs, backfillStatusTime, ensureSettings, ensureSearch, ensureRateLimits,
+			ensureComments, ensureActivity, ensureChangelogs, backfillStatusTime, ensureSettings, ensureJobs, ensureSearch, ensureRateLimits,
 		}
 		for _, step := range steps {
 			if err := step(tx); err != nil {
@@ -88,8 +89,16 @@ func ensureUsers(app core.App) error {
 	// Public profiles: anyone may read name and avatar; the email stays hidden by PocketBase.
 	c.ListRule = types.Pointer("")
 	c.ViewRule = types.Pointer("")
+	// The verification and reset emails say how long their links work.
+	c.VerificationToken.Duration = 24 * 60 * 60
+	c.PasswordResetToken.Duration = 30 * 60
+	noSignInAlerts(c)
 	return app.Save(c)
 }
+
+// noSignInAlerts turns off PocketBase's own "new device" email. It is on by default and would
+// start going out, unbranded, the day SMTP is set up.
+func noSignInAlerts(c *core.Collection) { c.AuthAlert.Enabled = false }
 
 // ensureSuperusers makes admin invite links (password reset tokens) last 7 days.
 func ensureSuperusers(app core.App) error {
@@ -98,6 +107,7 @@ func ensureSuperusers(app core.App) error {
 		return err
 	}
 	c.PasswordResetToken.Duration = 7 * 24 * 60 * 60
+	noSignInAlerts(c)
 	return app.Save(c)
 }
 
@@ -289,6 +299,8 @@ func ensureSettings(app core.App) error {
 		&core.TextField{Name: "primaryColor", Pattern: `^#[0-9a-fA-F]{6}$`},
 		&core.BoolField{Name: "showLandingCard"},
 		&core.BoolField{Name: "roadmapPublic"},
+		// Email was set up or turned off once, so .env no longer seeds it.
+		&core.BoolField{Name: "emailConfigured"},
 	)
 	// The favicon is the logo's 64x64 thumb. Set on existing boards too: add() skips fields that exist.
 	c.Fields.GetByName("logo").(*core.FileField).Thumbs = []string{"64x64"}
@@ -306,6 +318,28 @@ func ensureSettings(app core.App) error {
 	r.Set("showLandingCard", true)
 	r.Set("roadmapPublic", true)
 	return app.Save(r)
+}
+
+// ensureJobs is the durable job queue. Only the jobs package touches it, mostly in raw SQL.
+func ensureJobs(app core.App) error {
+	c := collection(app, Jobs)
+	add(c,
+		&core.TextField{Name: "kind", Required: true, Max: 60},
+		&core.TextField{Name: "lane", Required: true, Max: 40},
+		&core.TextField{Name: "key", Max: 120},
+		&core.JSONField{Name: "payload", MaxSize: 20000},
+		&core.NumberField{Name: "priority", OnlyInt: true}, // lower first
+		&core.DateField{Name: "runAt"},
+		&core.DateField{Name: "expiresAt"}, // empty means never
+		&core.NumberField{Name: "attempts", OnlyInt: true},
+		&core.SelectField{Name: "state", MaxSelect: 1, Required: true,
+			Values: []string{"queued", "running", "done", "failed", "cancelled"}},
+		&core.TextField{Name: "lastError", Max: 500},
+	)
+	c.ListRule, c.ViewRule, c.CreateRule, c.UpdateRule, c.DeleteRule = nil, nil, nil, nil, nil
+	c.AddIndex("idx_jobs_state_lane_runAt", false, "state, lane, runAt", "")
+	c.AddIndex("idx_jobs_key", false, "`key`", "")
+	return app.Save(c)
 }
 
 // ensureSearch keeps an FTS5 index of request titles and bodies in sync with triggers, plus
@@ -336,6 +370,8 @@ func ensureRateLimits(app core.App) error {
 	s.RateLimits.Rules = []core.RateLimitRule{
 		{Label: "*:auth", MaxRequests: 5, Duration: 10},
 		{Label: "users:create", MaxRequests: 3, Duration: 60},
+		{Label: "users:requestVerification", MaxRequests: 5, Duration: 60},
+		{Label: "users:requestPasswordReset", MaxRequests: 5, Duration: 60},
 		{Label: "requests:create", MaxRequests: 5, Duration: 60},
 		{Label: "comments:create", MaxRequests: 10, Duration: 60},
 		{Label: "/api/lort/requests/", Audience: "@auth", MaxRequests: 60, Duration: 60},

@@ -205,7 +205,7 @@ type Limit struct { MaxAttempts int; Err error }           // fail sooner than B
 
 **Done when:** `go test ./internal/jobs ./internal/schema` passes.
 
-- [ ] Task 1 complete
+- [x] Task 1 complete
 
 ### Task 2: Mail settings, templates and sending
 **Files:** `server/internal/mail/*`, `server/internal/site/site.go`, `server/internal/schema/schema.go`, `server/internal/config/config.go`, `server/internal/web/web.go`, `server/main.go`
