@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react"
 import { BoardsSection } from "@/components/dashboard/settings/boards-section"
 import { BrandingSection } from "@/components/dashboard/settings/branding-section"
+import { EmailSection } from "@/components/dashboard/settings/email-section"
 import { RoadmapSection } from "@/components/dashboard/settings/roadmap-section"
 import { SettingsSection } from "@/components/dashboard/settings/section"
 import { TagsSection } from "@/components/dashboard/settings/tags-section"
@@ -11,7 +12,7 @@ import { useSettings } from "@/components/dashboard/settings/use-settings"
 import { Bone } from "@/components/lort/bone"
 import { cn } from "@/lib/utils"
 
-// Services (Email, Voice, Spam protection), Connect (Widget, MCP, Webhooks) and Server (Backups,
+// Voice and Spam protection (under Services), Connect (Widget, MCP, Webhooks) and Server (Backups,
 // Updates) join this list in later phases.
 const TOC = [
   {
@@ -24,6 +25,7 @@ const TOC = [
       { id: "team", label: "Team" },
     ],
   },
+  { group: "Services", items: [{ id: "email", label: "Email" }] },
 ]
 
 const IDS = TOC.flatMap((g) => g.items.map((i) => i.id))
@@ -150,6 +152,7 @@ export function SettingsPage() {
             </SettingsSection>
           )}
           <TeamSection />
+          <EmailSection />
         </div>
       </div>
     </main>

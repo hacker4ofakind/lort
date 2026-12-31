@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation"
 import { useConfig } from "@/app/providers"
 import { AppSidebar } from "@/components/dashboard/app-sidebar"
 import { FailedBanner } from "@/components/dashboard/changelog/failed-banner"
+import { EmailBanner } from "@/components/dashboard/email-banner"
 import { useAdminSession } from "@/components/dashboard/session"
 import { LogoMark } from "@/components/lort/logo-mark"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
@@ -52,6 +53,7 @@ export function DashboardShell({ defaultOpen, children }: { defaultOpen: boolean
           <span className="font-display text-base font-extrabold">{config.appName}</span>
         </div>
         <FailedBanner />
+        <EmailBanner />
         {children}
       </SidebarInset>
     </SidebarProvider>

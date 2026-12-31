@@ -117,6 +117,34 @@ export interface UserSummary {
   team: boolean
 }
 
+export type EmailProvider = "resend" | "smtp"
+
+/** How email is set up and doing. The saved key or password never comes back, only hasSecret. */
+export interface EmailStatus {
+  on: boolean
+  provider: EmailProvider
+  from: string
+  suggestedFrom: string
+  host: string
+  port: number
+  username: string
+  hasSecret: boolean
+  waiting: number
+  paused: "" | "limit"
+  failedLastHour: number
+  broken: boolean // an email failed for good and none has gone out since
+}
+
+/** An empty secret keeps the saved one while the server and username stay the same. */
+export interface EmailInput {
+  provider: EmailProvider
+  from: string
+  secret: string
+  host: string
+  port: number
+  username: string
+}
+
 const json = (body: unknown) => ({ method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } })
 
 export const PAGE_SIZE = 20
@@ -188,13 +216,30 @@ export function teamMe(c: Client): Promise<{ profile: Record<string, unknown>; t
   return c.send("/api/lort/team/me", {})
 }
 
-export async function invite(c: Client, email: string): Promise<string> {
-  const res = await c.send<{ link: string }>("/api/lort/team/invite", json({ email }))
-  return res.link
+/** A fresh 7-day invite link. send emails it too when email is on; "Copy invite link" leaves it out. */
+export function invite(c: Client, email: string, send = false): Promise<{ link: string; emailed: boolean }> {
+  return c.send("/api/lort/team/invite", json({ email, send }))
 }
 
 export function removeAdmin(c: Client, id: string): Promise<void> {
   return c.send(`/api/lort/team/${id}`, { method: "DELETE" })
+}
+
+export function emailStatus(c: Client): Promise<EmailStatus> {
+  return c.send("/api/lort/email", {})
+}
+
+/** Checks the connection, saves and turns email on. */
+export function saveEmail(c: Client, input: EmailInput): Promise<EmailStatus> {
+  return c.send("/api/lort/email", { ...json(input), method: "PUT" })
+}
+
+export function testEmail(c: Client): Promise<{ to: string }> {
+  return c.send("/api/lort/email/test", { method: "POST" })
+}
+
+export function turnOffEmail(c: Client): Promise<void> {
+  return c.send("/api/lort/email", { method: "DELETE" })
 }
 
 export function userSummary(c: Client, id: string): Promise<UserSummary> {

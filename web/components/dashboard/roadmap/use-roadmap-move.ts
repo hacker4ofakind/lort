@@ -5,7 +5,6 @@ import type { DragEndEvent, DragStartEvent } from "@dnd-kit/core"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { ClientResponseError } from "pocketbase"
 import { toast } from "sonner"
-import { useConfig } from "@/app/providers"
 import { completionToast } from "@/components/dashboard/use-triage"
 import { moveOnRoadmap, undoComplete, type Roadmap, type RoadmapStatus } from "@/lib/api"
 import { errorMessage } from "@/lib/errors"
@@ -63,7 +62,6 @@ const without = <T>(o: Record<string, T>, id: string) => Object.fromEntries(Obje
  */
 export function useRoadmapMove(data: Roadmap | undefined) {
   const qc = useQueryClient()
-  const config = useConfig()
   const [moves, setMoves] = useState<Record<string, Move>>({})
   const [frozen, setFrozen] = useState<Roadmap | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -132,7 +130,7 @@ export function useRoadmapMove(data: Roadmap | undefined) {
       setMoves((m) => (m[v.id] ? { ...m, [v.id]: { ...m[v.id], settledAt: nth } } : m))
       if (ch.from === ch.to) return
       if (ch.to === "completed") {
-        completionToast({ id: v.toastId, title: v.title, change: ch, onUndo: () => void undo(v), email: config.features.email })
+        completionToast({ id: v.toastId, title: v.title, change: ch, onUndo: () => void undo(v) })
       } else if (isRoadmapStatus(ch.to)) {
         toast(`Moved to ${columnOf(ch.to).label}`, { id: v.toastId })
       }

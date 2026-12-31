@@ -331,7 +331,7 @@ func CheckResendKey(ctx context.Context, key string) (domains []Domain, sendOnly
 
 **Done when:** `pnpm typecheck && pnpm lint && pnpm test` pass.
 
-- [ ] Task 5 complete
+- [x] Task 5 complete
 
 ### Task 6: Settings → Email and the invite
 **Files:** the dashboard files in the File Map
@@ -356,7 +356,7 @@ func CheckResendKey(ctx context.Context, key string) (domains []Domain, sendOnly
 
 **Done when:** `pnpm typecheck && pnpm lint && pnpm test` pass.
 
-- [ ] Task 6 complete
+- [x] Task 6 complete
 
 ### Task 7: End-to-end mail and designs
 **Files:** `web/e2e/*`, `web/playwright.config.ts`, `test/e2e-container.sh`, `.github/workflows/ci.yml`, `design/canvas/*`

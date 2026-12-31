@@ -4,10 +4,14 @@ import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useConfig } from "@/app/providers"
 import { Button } from "@/components/ui/button"
+import { ForgotPassword } from "@/components/board/forgot-password"
+import { StepTitle } from "@/components/board/step-title"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { emailProblem } from "@/lib/email"
 import { errorMessage } from "@/lib/errors"
 import { pb } from "@/lib/pocketbase"
+import { startSendCooldown, verifyKey } from "@/lib/send-cooldown"
 
 export type AuthMode = "signup" | "signin"
 
@@ -19,15 +23,21 @@ export interface AuthErrors {
 /** Inline validation, on blur and on submit. Pure, for tests. */
 export function validateAuth(email: string, password: string, mode: AuthMode): AuthErrors {
   const errors: AuthErrors = {}
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = "Enter an email address like name@example.com."
+  const problem = emailProblem(email)
+  if (problem) errors.email = problem
   if (mode === "signup" && password.length < 8) errors.password = "Use at least 8 characters."
   if (mode === "signin" && !password) errors.password = "Enter your password."
   return errors
 }
 
 export interface AuthFormProps {
-  /** Called once signed in. */
-  onDone: () => void
+  /** Called once signed in, with how they got there. */
+  onSignedIn?: (mode: AuthMode) => void
+  /**
+   * Called with the address once a new account exists, just before it is signed in, and with ""
+   * if that sign-in fails.
+   */
+  onSigningUp?: (email: string) => void
   initialMode?: AuthMode
   /** Replaces the default heading, e.g. inside the Suggest modal. */
   heading?: string
@@ -35,9 +45,10 @@ export interface AuthFormProps {
 
 /**
  * Sign up (email and password only; the name defaults to the part before the @) or sign in.
- * When email is on (Phase 3) a "Check your inbox" step follows sign-up; in 1B it doesn't exist.
+ * Lives in a dialog, which its heading names. When email is on, the dialog follows a sign-up with
+ * CheckInbox, and signing in offers "Forgot your password?".
  */
-export function AuthForm({ onDone, initialMode = "signup", heading }: AuthFormProps) {
+export function AuthForm({ onSignedIn, onSigningUp, initialMode = "signup", heading }: AuthFormProps) {
   const config = useConfig()
   const qc = useQueryClient()
   const [mode, setMode] = useState<AuthMode>(initialMode)
@@ -48,6 +59,7 @@ export function AuthForm({ onDone, initialMode = "signup", heading }: AuthFormPr
   const [submitted, setSubmitted] = useState(false)
   const [serverError, setServerError] = useState("")
   const [pending, setPending] = useState(false)
+  const [forgot, setForgot] = useState<"no" | "open" | "back">("no")
 
   const errors = validateAuth(email, password, mode)
   const show = (f: keyof AuthErrors) => (submitted || touched[f] ? errors[f] : undefined)
@@ -60,18 +72,27 @@ export function AuthForm({ onDone, initialMode = "signup", heading }: AuthFormPr
     setPending(true)
     try {
       const users = pb.collection("users")
-      if (signup) await users.create({ email: email.trim(), password, passwordConfirm: password, website })
+      if (signup) {
+        await users.create({ email: email.trim(), password, passwordConfirm: password, website })
+        startSendCooldown(verifyKey(email)) // the server has just queued the first one
+        onSigningUp?.(email.trim())
+      }
       await users.authWithPassword(email.trim(), password)
       // Votes and what's visible depend on who is signed in.
       await qc.invalidateQueries()
-      onDone()
+      onSignedIn?.(mode)
     } catch (err) {
+      if (signup) onSigningUp?.("")
       setServerError(
         errorMessage(err, signup ? "We couldn't create that account. Try again." : "That email and password don't match.")
       )
     } finally {
       setPending(false)
     }
+  }
+
+  if (forgot === "open") {
+    return <ForgotPassword initialEmail={email} onBack={() => setForgot("back")} onEmailChange={setEmail} />
   }
 
   return (
@@ -84,12 +105,10 @@ export function AuthForm({ onDone, initialMode = "signup", heading }: AuthFormPr
       }}
     >
       <div>
-        <h2 className="font-display text-[26px] leading-[31px] font-bold tracking-[-0.01em]">
-          {heading ?? (signup ? `Join the ${config.appName} board` : "Welcome back")}
-        </h2>
+        <StepTitle focus={forgot === "back"}>{heading ?? (signup ? `Join the ${config.appName} board` : "Welcome back")}</StepTitle>
         <p className="mt-2 text-body text-ink-2">
           {signup
-            ? `Suggest ideas and stick dots on the ones you want${config.features.email ? `, and hear when ${config.appName} adds them` : ""}.`
+            ? "Suggest ideas and stick dots on the ones you want."
             : "Sign in to suggest ideas and vote."}
         </p>
       </div>
@@ -122,6 +141,13 @@ export function AuthForm({ onDone, initialMode = "signup", heading }: AuthFormPr
             <FieldError>{show("password")}</FieldError>
           ) : (
             signup && <p className="ml-[18px] text-caption text-muted-foreground">At least 8 characters.</p>
+          )}
+          {!signup && config.features.email && (
+            <div className="ml-[18px]">
+              <Button type="button" variant="link" size="sm" onClick={() => setForgot("open")}>
+                Forgot your password?
+              </Button>
+            </div>
           )}
         </Field>
       </FieldGroup>
