@@ -127,7 +127,8 @@ test("a dead verification link says so", async ({ page }) => {
 })
 
 test("an invite arrives by email and leads into the dashboard", async ({ page, request, browser }) => {
-  const email = `sofia-${unique()}@example.com`
+  // As long as addresses get, with nowhere natural to break.
+  const email = `sofia-${unique()}.with.a.very.long.name.and.department@aratherlongcompanynameofsomekind.example.com`
   await signInAdmin(page)
   await page.goto("/dashboard/settings")
   await page.getByRole("button", { name: "Invite an admin" }).click()
@@ -136,8 +137,17 @@ test("an invite arrives by email and leads into the dashboard", async ({ page, r
   await expect(page.getByText("You're already on the team.")).toBeVisible()
   await page.getByLabel("Their email").fill(email)
   await page.getByRole("button", { name: "Send invite" }).click()
-  await expect(page.getByRole("dialog", { name: "Invite sent" })).toBeVisible()
+  const sent = page.getByRole("dialog", { name: "Invite sent" })
+  await expect(sent).toBeVisible()
   await expectAccessible(page)
+  const desktop = page.viewportSize()!
+  await page.setViewportSize({ width: 375, height: 812 })
+  expect(await sent.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  for (const inside of [sent.getByText(email), sent.getByLabel("Invite link"), sent.getByRole("button", { name: "Copy link" })]) {
+    const box = (await inside.boundingBox())!
+    expect(box.x + box.width).toBeLessThanOrEqual(375)
+  }
+  await page.setViewportSize(desktop)
 
   const mail = await mailFor(request, email)
   expect(mail.subject).toMatch(/ invited you to the Driftnote team$/)
