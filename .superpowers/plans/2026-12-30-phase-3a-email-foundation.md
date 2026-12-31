@@ -49,23 +49,24 @@ This is plan 1 of Phase 3: **3A queue and account emails (this)**, then 3B notif
 
 **Queue**
 - `jobs` fields: `kind`, `lane`, `key` (text), `payload` (JSON), `priority` (number, lower first), `runAt`, `expiresAt`, `attempts`, `state` (`queued running done failed cancelled`), `lastError` (≤500), `created`, `updated`. All rules nil. Indexes: `(state, lane, runAt)` and `(key)`.
-- **Payloads hold record ids, never tokens, addresses or rendered text.** Handlers load the record and make the token when they send, so a delayed email has a working link and the table holds nothing worth stealing.
+- **Payloads hold record ids, never tokens, addresses or rendered text.** Handlers load the record and make the token when they send, so a delayed email has a working link and the table holds nothing worth stealing. A reset or invite payload also holds `revision`, a hash of the record's `tokenKey`: if the password changed since it was asked for, the job is skipped, and a request from before the change is dropped inside the enqueue transaction.
 - **Enqueue takes the caller's `core.App`**, so a job made inside a transaction commits or rolls back with its cause.
 - **Claiming** is one `UPDATE … WHERE id = (SELECT … ORDER BY priority, runAt, created LIMIT 1) RETURNING *` on `NonconcurrentDB()`. It can't hand one job to two workers. Handlers run outside any transaction: an SMTP call must never hold SQLite's write lock.
 - **Raw job SQL binds every time as a UTC `types.DateTime`**, never `time.Time` or `CURRENT_TIMESTAMP`: PocketBase stores dates as text in its own format. It also sets `updated` itself, since raw writes skip the autodate hook. An empty `expiresAt` means never.
-- **One waiting job per key** for `verify:<user>`, `reset:<user>` and `invite:<superuser>`. If one is still queued, however old, don't add another: move its `runAt` to now and extend its `expiresAt` (a lane pause still holds it). Otherwise people clicking Resend during a pause all get several emails when it ends, out of the next day's quota. The check and the insert share one transaction.
+- **One unfinished job per key** for `verify:<user>`, `reset:<user>` and `invite:<superuser>`. If one is queued or running, however old, don't add another: move its `runAt` to now, extend its `expiresAt` and give it the new payload (a lane pause still holds it). If a running job got a new payload, the try that ends it leaves it queued again with no attempts used; a retry uses the deadline as it is now. Otherwise people clicking Resend during a pause all get several emails when it ends, out of the next day's quota. The check and the insert share one transaction.
 - **Lanes:** one goroutine each. Only `email` exists now. Phase 4 adds a webhook lane, so a slow webhook can't hold up a reset email.
 - **Delivery is at least once.** A crash between sending and saving `done` sends again after restart. Accepted for account emails. 3B can add Resend's `Resend-Idempotency-Key` header, because its bodies are the same on every attempt; account emails carry a fresh token each time, which Resend refuses under a reused key.
 - At boot, `running` goes back to `queued`. On shutdown the queue stops claiming and waits up to 3 seconds for the current job. Stop it **at the same time** as Next, in the existing `OnTerminate` hook, and wait for both before `e.Next()`, which closes the database. One after the other would leave about a second of Docker's 10.
-- A daily cron deletes `done` jobs after 7 days, `failed` and `cancelled` after 30.
+- A daily cron deletes `done` jobs after 7 days, `failed` and `cancelled` after 30, but keeps each lane's latest success, or an older failure would make `broken` true again.
+- A handler may return `jobs.Skip{Reason}`: the job ends `done` without its work having happened, with the reason in `lastError`, so only real sends count as a success. A stored job whose kind has gone fails with `no handler`; `Enqueue` refuses a kind nobody handles.
 - **The changelog and trending crons stay as they are.** The spec's idea of moving them into the queue gains nothing: they already survive restarts, and the changelog cron has tested retry rules. The spec now says this.
 
 **Storage**
-- Email lives in PocketBase's settings: `SMTP.*`, `Meta.SenderName`, `Meta.SenderAddress`. They are already encrypted with `LORT_ENCRYPTION_KEY` and already redact the password. On means `SMTP.Enabled`. The provider is `resend` when the host is `smtp.resend.com`, else `smtp`. `SenderName` is not used: From always carries the current app name.
+- Email lives in PocketBase's settings: `SMTP.*`, `Meta.SenderName`, `Meta.SenderAddress`. They are already encrypted with `LORT_ENCRYPTION_KEY` and already redact the password. On means `SMTP.Enabled`. The provider is `resend` when host, port and username all match the Resend preset, else `smtp`. `SenderName` is not used: From always carries the current app name.
 - **`settings.emailConfigured`** says whether `.env` may still seed email. Seeding runs when it is false and `.env` has email values, then sets it. Saving or turning off email in Settings sets it too. Without it, an existing board that re-runs setup to add email would be ignored, because its settings record already exists.
 - A seed that fails validation is logged and skipped. It never stops the boot and leaves `emailConfigured` false.
 - **Seeding never touches the network.** It checks only the shape of the values. If it checked the connection, a reboot before DNS is up would leave email off. It would also refuse what the wizard's `Continue anyway?` accepted.
-- **Never edit `app.Settings()` in place**, as `schema.go` and `proxytrust.go` do with fixed values: a refused save would leave the new values live in memory. Change `app.Settings().Clone()`, and save it with `emailConfigured` and any job cancellations in one transaction.
+- **Never edit `app.Settings()` in place**, as `schema.go` and `proxytrust.go` do with fixed values: a refused save would leave the new values live in memory. Change `app.Settings().Clone()`, and save it with `emailConfigured` and any job cancellations in one transaction. Turning email off marks it off inside that transaction, before the settings reload, and reloads the saved settings if the transaction fails. Both enqueue paths check `On()` inside their own transaction.
 - Site config is cached, so drop the cache in `OnSettingsReload` as well. Call `e.Next()` **first**: PocketBase loads the new values inside it. The existing `drop` helper does it the other way round.
 - After saving or turning off email, the web calls `router.refresh()`, as `use-settings.ts` does. `features.email` comes from the page header, not from a query.
 
@@ -103,9 +104,12 @@ This is plan 1 of Phase 3: **3A queue and account emails (this)**, then 3B notif
 - **A retry never lands after `expiresAt`:** if the next step would, make one last try 5 minutes before it.
 - **A successful save, a successful test and turning email off reset the lane:** clear the pause and the failure count. A save or test also moves waiting retries to now. Otherwise a fixed password leaves emails waiting for hours under an old warning. A successful save or test also writes a `done` row in the `email` lane, so `broken` clears too: neither goes through the queue.
 - The pause is in memory. A restart costs one refused send.
+- A job that pauses its lane twice running waits 5 seconds more than the pause, or a priority-0 job would go first after every pause.
+- A try that began before `Reset` doesn't pause the lane or count as a failure; its job runs again at once. `Reset(retryNow)` moves only jobs already tried.
+- A reply naming a rate limit is `rate` even though `limit exceeded` also matches, unless it also mentions a quota or a daily, monthly or sending limit. `recipient` wording isn't looked for in the greeting or the sign-in.
 - Priority: reset and invite 0, verify 1, 3B's notifications 10. Junk sign-ups then can't hold up a reset, which expires after an hour.
 - Leave at least 150 ms between sends.
-- **Caps on account emails** (owner's decision), so made-up sign-ups can't spend the quota: 5 verify and 5 reset emails per person in 24 hours, and 30 verify emails an hour for the whole board. Count `jobs` rows in the same transaction as the insert. Over a cap, log it, still answer 204 and let the sign-up succeed. Invites have no cap. `done` rows stay 7 days, so both windows are covered.
+- **Caps on account emails** (owner's decision), so made-up sign-ups can't spend the quota: 5 verify and 5 reset emails per person in 24 hours, and for the whole board 30 verify emails and 30 resets for unconfirmed accounts an hour (`boardAnHour`). The board cap never refuses a confirmed account, so junk accounts can't block a real person's recovery. Count `jobs` rows in the same transaction as the insert. Over a cap, log it, still answer 204 and let the sign-up succeed. Invites have no cap. `done` rows stay 7 days, so both windows are covered.
 
 **Verification**
 - `/verify` confirms on a **button press**, never on load. Mail scanners open links and some run scripts. An account someone else made with your address would become verified without you, and confirming would vouch for a stranger's account.
@@ -122,6 +126,7 @@ This is plan 1 of Phase 3: **3A queue and account emails (this)**, then 3B notif
 - For the same reason the inbox step and the Settings lede use 3A wording. 3B switches to the canvas text and adds "N verified subscribers".
 
 **Setup**
+- `envfile.Write` removes group and other access from `.env` and `.env.previous` before writing into them, and refuses if it can't. `.env` is written in place to keep its owner; Windows ACLs are left alone.
 - The wizard writes `.env` before it creates the admin (spec 1.2 step 8), so the email questions come right after the address.
 - Every non-interactive run now meets one more question. Update the piped answers in `test/container.sh` and the fakes in `setup_test.go`.
 - `GET https://api.resend.com/domains?limit=100` checks a key. 200: valid, and it lists domains (`has_more` and `after` page through them). 401 `restricted_api_key` saying the key can only send emails: **valid**, but domains can't be listed. 400 or 401 `API key is invalid`: ask again. No network: offer to continue. Only `verified` counts as ready.
@@ -149,15 +154,18 @@ This is plan 1 of Phase 3: **3A queue and account emails (this)**, then 3B notif
 - Limit: `Your email provider's sending limit is reached. Try again later.`
 - Sender: `Enter a sender address like updates@yoursite.com.`
 - Other: `The mail server refused the email. Its reply is in Lort's log.`
+- Test cooldown: `You just sent a test email. Try again in a few seconds.`
+- Missing details: `Enter your Resend API key.`, `Enter the password for this mail server.`, `Enter your mail server's address and port.`, `Email is off. Set it up first.`
+- Inviting yourself: `You're already on the team.`
 
-**Emails** (HTML and plain text; button plus the bare link; footer names the app and links to the board)
+**Emails** (HTML and plain text; button plus the bare link). The sender is `<App> feedback board` (`brand.BoardName()`): the From name, the header (under the logo, if there is one), the footer (`Sent by the <App> feedback board.`, linking to the board) and the text signature.
 
 | Kind | Subject | Body | Button |
 |---|---|---|---|
-| `mail.verify` | `Confirm your email for <App>` | `Hi, tap the button to confirm this is your email. The link works for 24 hours.` / `Didn't sign up for the <App> board? Ignore this email and nothing happens.` | `Confirm my email` → `/verify?token=` |
-| `mail.reset` | `Reset your <App> password` | `Someone asked to reset the password for your account on the <App> board. The link works for 30 minutes.` / `Wasn't you? Ignore this email. Your password stays the same.` | `Choose a new password` → `/reset-password?token=` |
-| `mail.invite` | `<Name> invited you to the <App> team` | `You can triage requests, reply to people and publish the changelog. Pick a password to get into the dashboard. The link works for 7 days.` / `<App>'s board runs on Lort.` | `Join the team` → `/dashboard/invite?token=` |
-| `mail.test` (sent directly) | `Email works on <App>` | `This is the test email you asked for. Everything is set up.` | none |
+| `mail.verify` | `Confirm your email for the <App> feedback board` | `Hi, tap the button to confirm this is your email. The link works for 24 hours.` / `Didn't sign up for the <App> feedback board? Ignore this email and nothing happens.` | `Confirm my email` → `/verify?token=` |
+| `mail.reset` | `Reset your <App> feedback board password` | `Someone asked to reset the password for your account on the <App> feedback board. The link works for 30 minutes.` / `Wasn't you? Ignore this email. Your password stays the same.` | `Choose a new password` → `/reset-password?token=` |
+| `mail.invite` | `<Name> invited you to the <App> feedback board team` | `You can triage requests, reply to people and publish the changelog. Pick a password to get into the dashboard. The link works for 7 days.` / `The <App> feedback board runs on Lort.` | `Join the team` → `/dashboard/invite?token=` |
+| `mail.test` (sent directly) | `Email works on the <App> feedback board` | `This is the test email you asked for. Everything is set up.` | none |
 
 ## Tasks
 
@@ -176,14 +184,19 @@ func New(app core.App) *Queue                              // has Now, for tests
 func (q *Queue) Handle(kind string, h Handler)
 func (q *Queue) Enqueue(app core.App, s Spec) (string, error)
 func (q *Queue) CancelKey(app core.App, key string) (int, error)    // queued only
-func (q *Queue) CancelLane(app core.App, lane string) (int, error)  // queued only
-func (q *Queue) EnqueueOnce(app core.App, s Spec, cooldown time.Duration) (added bool, err error) // one waiting job per key
+func (q *Queue) CancelLane(app core.App, lane string) (int, error)  // queued and running; a cancelled job is never queued again
+func (q *Queue) EnqueueOnce(app core.App, s Spec, cooldown time.Duration) (added bool, err error) // one unfinished job per key
+func (q *Queue) HasWaiting(app core.App, key string) (bool, error)  // queued or running
+func (q *Queue) CountSince(app core.App, where dbx.HashExp, d time.Duration) (int, error)
+func (q *Queue) Broken(lane string) (bool, error); func (q *Queue) RecordDone(app core.App, lane, kind string) error
+func (q *Queue) RunDue()                                             // tests
 func (q *Queue) Reset(lane string, retryNow bool) error    // clears the pause and the failure count
 func (q *Queue) Lane(lane string) LaneStatus               // Waiting, PausedUntil, PauseReason, FailedLastHour
 func (q *Queue) Start(); func (q *Queue) Stop(wait time.Duration)
 // Errors a handler may return to steer the queue:
 type Pause struct { For time.Duration; Reason string; CountAttempt bool; Err error }
 type Limit struct { MaxAttempts int; Err error }           // fail sooner than Backoff allows
+type Skip struct { Reason string }                         // done, without the work
 ```
 **Build:**
 - The collection, claim, retry, recovery, expiry and daily cleanup as in Key Decisions. An unknown kind fails with `no handler`.
@@ -260,10 +273,10 @@ func CheckResendKey(ctx context.Context, key string) (domains []Domain, sendOnly
 - [x] Task 2 complete
 
 ### Task 3: Account email routes
-**Files:** `server/internal/mail/hooks.go`, `server/internal/hooks/hooks.go`, `server/internal/api/email.go`, `server/internal/api/api.go`, `server/internal/team/team.go`, `server/internal/schema/schema.go`
+**Files:** `server/internal/mail/hooks.go` (`mail.Bind` holds every email hook, so `internal/hooks` is unchanged), `server/internal/api/email.go`, `server/internal/api/api.go`, `server/internal/team/team.go`, `server/internal/schema/schema.go`
 **Interfaces**
 - Consumes: Task 2's `Service`.
-- Produces: the API in Exact Values; `team.Invite(app, email) (*core.Record, error)` and `team.InviteLink(baseURL string, su *core.Record) (string, error)`. The email handler uses `InviteLink` too.
+- Produces: the API in Exact Values; `team.Invite(app, email) (*core.Record, error)` and `team.InviteLink(baseURL string, su *core.Record) (string, error)`. The email handler uses `InviteLink` too. `team.InvitePath`, `ResetPath` and `VerifyPath` are the token pages' addresses; `web.KeepTokensOutOfLogs` and the `no-referrer` rule share one list (`holdsToken` in `web.go`). Inviting your own address is refused, in any letter case.
 
 **Build:**
 - The PocketBase hooks from Key Decisions, and the verification email after sign-up.
@@ -308,7 +321,7 @@ func CheckResendKey(ctx context.Context, key string) (domains []Domain, sendOnly
 
 ### Task 5: Sign-up, verification and reset on the board
 **Files:** the board files in the File Map
-**Interfaces — produces:** `<CheckInbox email onDone />`; `AuthForm` gains `onSignedIn: (mode: AuthMode) => void` in place of `onDone`.
+**Interfaces — produces:** `<CheckInbox email onDone />`; `AuthForm` gains `onSignedIn: (mode: AuthMode) => void` in place of `onDone`, and `onSigningUp(email)`, called after the account exists and before it is signed in (`onSignedIn` comes too late to stop the suggestion form flashing). `refreshUser()` (`lib/auth.ts`) replaces the SDK's `authRefresh()`, whose late answer could sign someone back in; it returns true when the same person is still signed in, even if another refresh changed the token. `dropEndedSession` drops a saved session the server no longer accepts. Shared: `AlertBar`/`AlertRow`, `emailProblem` (`lib/email.ts`), `SendButton`/`useSendCooldown`, `useHydrated()`.
 **Build:**
 - **Check your inbox** (canvas `P-Auth`, step 2): `We're sending a link to <email>. Confirm it so we know it's yours. It can take a few minutes, so check spam too.`, `Resend the email`, `Don't have time? Skip for now`, `You can still suggest and vote.` Every control that sends shows progress, then `On its way to <email>`, and is off for 60 seconds with the seconds left. Keep the time per person, so closing the dialog doesn't reset it. When the account becomes verified in another tab, the step says `Your email is confirmed.` and offers Continue.
 - **Forgot your password?** appears under the password on Sign in, only when email is on. It keeps the typed email, has `Back to sign in`, and after any successful answer says `If there's an account for <email>, a link is on its way. It works for 30 minutes.`
@@ -316,6 +329,10 @@ func CheckResendKey(ctx context.Context, key string) (domains []Domain, sendOnly
 - **`/reset-password`:** when the link has expired and email is on, offer `Send a new link`.
 - **Your profile**, when email is on and the address isn't confirmed: `<email> isn't confirmed yet` with `Send the email`.
 - `Send a new link` opens the forgot form, filled from the token's `email` claim, as `dashboard/invite/page.tsx` does.
+- A refused reset link replaces the form with `This link has expired` (with email off it says to ask the team). A used reset drops this browser's session for that account. `/verify` with an old link says the address is already confirmed when it is.
+- Inline errors on blur show only for a field with something in it, or an error appearing moves the link being clicked.
+- The account dialog returns focus to what opened it, or to the account menu when that button is gone; a form that follows a sign-in step focuses its Title.
+- A link that looks like a button is a `Link` with `buttonVariants`, never `Button render={<Link>}`.
 - **Only a 400 means the link expired.** Offline, 429 and 5xx keep the button or the form and show `errorMessage(err)`.
 - Each new step moves focus to its heading and gives the dialog that title. Announce results with `role="status"`, not the ticking seconds.
 - Remove the copy that waits for 3B.
@@ -346,6 +363,7 @@ func CheckResendKey(ctx context.Context, key string) (domains []Domain, sendOnly
 - **Dialog:** Resend / Other SMTP as `Segmented`. Resend shows the four setup steps, the key and the sender. SMTP shows host, port, username, password and sender. A saved secret shows as the placeholder `Saved. Leave empty to keep it.` Validate on blur and submit; server refusals appear in the form. Success closes the dialog with the toast `Email is on.` Fill the sender with `suggestedFrom`. Save and Send a test email are off with a spinner while they run (`Checking the connection…`). The dialog needs its own `max-h` and scrolling, as `SuggestDialog` has: check it at 375x600.
 - Test toast: `Sent a test email to <address>.`
 - **Banner** on every dashboard page at 5 or more failures in the last hour, or when `broken` is true: `Emails aren't going out. Check your email settings.`, linking to `/dashboard/settings#email`. Never while email is off. Share the row layout with `FailedBanner` instead of copying it.
+- **Layout:** Settings' column and `DialogContent` can shrink, dialog titles and descriptions break long words, Team rows wrap, and the Boards table takes two lines per board under 512px of card width. `SidebarInset` is a `<div>` (each page has its own `<main>`), the phone top bar a `<header>`, the sidebar a navigation landmark.
 - **Invite dialog** when `emailed`: title `Invite sent`, `An email is on its way to <address>. You can also send them this link. It works for 7 days.`, with the link and Copy as today. The submit button reads `Send invite` when email is on.
 
 **Tests (behaviours):**
@@ -361,10 +379,10 @@ func CheckResendKey(ctx context.Context, key string) (domains []Domain, sendOnly
 ### Task 7: End-to-end mail and designs
 **Files:** `web/e2e/*`, `web/playwright.config.ts`, `test/e2e-container.sh`, `.github/workflows/ci.yml`, `design/canvas/*`
 **Build:**
-- `mail-sink.mjs` is a dependency-free SMTP server on `:2525` (no sign-in, no TLS) with HTTP on `:2526`: `GET /messages?to=`, `DELETE /messages`, `POST /mode` with `ok`, `quota` (replies `450 You have exceeded your daily email sending quota.`), `mailbox` (replies `452 4.2.2 Mailbox quota exceeded` to addresses starting with `full`) or `reject`. It parses quoted-printable and multipart well enough to return the links. Playwright starts it as a `webServer`, in container mode too.
+- `mail-sink.mjs` is a dependency-free SMTP server on `:2525` (no sign-in, no TLS) with HTTP on `:2526`: `GET /messages?to=`, `DELETE /messages`, `POST /mode` with `ok`, `quota` (replies `450 You have exceeded your daily email sending quota.`), `mailbox` (replies `452 4.2.2 Mailbox quota exceeded` to addresses starting with `full`) or `reject`. It parses quoted-printable and multipart well enough to return the links. Playwright starts it as a `webServer`, in container mode too. `LORT_E2E_WEB_PORT` moves Next off port 3000.
 - In container mode Lort reaches the sink at `host.docker.internal`, so `test/e2e-container.sh` adds `--add-host host.docker.internal:host-gateway`.
 - `email.spec.ts` turns email on through the API and **off again in `afterAll`**. The other specs sign people up and expect no inbox step.
-- Designs, on the live canvas and in `design/canvas/`: update `P-Auth` (forgot password, `/verify`), update `D-Settings` (`#email` off and paused, the dialog, the new invite), and add `P-Email` with the three emails.
+- Designs, on the live canvas and in `design/canvas/`: update `P-Auth` (forgot password, `/verify`), add `D-Settings-Email` (`#email` states, the dialog, the banner, the new invite, phone layouts), and add `P-Email` with the three emails.
 
 **Tests (behaviours):** sign up → email → confirm → verified; forgot → email → new password works; invite → email → dashboard; quota mode pauses and later resumes; axe on every new screen and dialog in both themes.
 **Done when:** `pnpm e2e` passes locally, and all CI jobs pass.
@@ -387,7 +405,7 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 
 #### MV-2: Turning email on
 - **Steps:** turn email on, then click Send a test email.
-- **Expected:** toast `Email is on.`, the row says `Connected to 127.0.0.1` and `Sending as updates@example.test`. Toast `Sent a test email to admin@lort.test.` The sink holds one message, `Email works on <app name>`, with HTML and text parts.
+- **Expected:** toast `Email is on.`, the row says `Connected to 127.0.0.1` and `Sending as updates@example.test`. Toast `Sent a test email to admin@lort.test.` The sink holds one message, `Email works on the <app name> feedback board`, with HTML and text parts.
 - **Method:** Browser + HTTP
 
 #### MV-3: Wrong details are refused in plain words
@@ -486,7 +504,7 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 - **Method:** Browser
 
 #### MV-19: The wizard
-- **Steps:** run `docker build -t lort .`, then the wizard line from `test/container.sh` section 6 in an empty folder, answering `localhost`, `y`, `re_wrong`, `smtp`, `mail.example.com`, `587`, `me`, `secret`, `updates@example.com`, then the admin answers. Run it again and answer No to keeping email.
+- **Steps:** run `docker build -t lort .`, then the wizard line from `test/container.sh` section 6 in an empty folder, answering `localhost`, `y`, `re_wrong`, `smtp`, `mail.example.com`, `587`, `me`, `secret`, `updates@example.com`, then the admin answers. Run it again and answer No to keeping email, then press Enter at `Set up a different email sender instead?`.
 - **Expected:** the wrong key is refused in words. `.env` holds the four `LORT_SMTP_` lines and `LORT_EMAIL_FROM`, and no Resend line. The output never shows `secret`. After the second run the email lines are gone and everything else is the same.
 - **Method:** CLI
 
@@ -528,83 +546,17 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 
 ## Implementation Notes
 
-(The executor fills this in: what was built, deviations, review rounds, verification, and what 3B needs.)
+Built as described above on branch `phase-3a-email` (PR #40).
 
-### Differences in execution
+**Verification.** Manual round 1: 22 of 25 checks passed; the three failures were fixed. Round 2: all 12 rechecks passed. MV-23 (real Resend) passed with the owner. MV-24 (Resend's real limit reply) has not been run. CodeRabbit-Plus ran two rounds, then the owner asked for the emails to read as coming from the feedback board.
 
-Interfaces later work uses, beyond the plan's:
-- **`jobs`:** a handler can return `jobs.Skip{Reason}` to end a job as `done` without its work having happened (the check before sending failed). The reason goes in `lastError`, so `broken` only counts real sends as a success. New: `Broken(lane)`, `RecordDone(app, lane, kind)`, `HasWaiting`, `CountSince`, `RunDue` (tests) and `Cleanup`. `Enqueue` returns an error for a kind nobody handles; a stored job whose kind has gone fails with `no handler`.
-- **`mail.Bind(app, service)`** holds every email hook, including the one that queues the verification after a sign-up, so `internal/hooks` is unchanged.
-- **`team.InvitePath`, `ResetPath`, `VerifyPath`** are the token pages' addresses. `web.KeepTokensOutOfLogs` and the `no-referrer` rule share one list (`holdsToken` in `web.go`): add 3B's unsubscribe page there if its address holds a token.
-- **Web:** `AuthForm` also takes `onSigningUp(email)`, called after the account exists and before it is signed in, because `onSignedIn` comes too late to stop the suggestion form flashing. `refreshUser()` (`lib/auth.ts`) replaces the SDK's `authRefresh()`, whose late answer could sign someone back in after they signed out. `AlertBar`/`AlertRow` are the shared banner layout, `emailProblem` (`lib/email.ts`) the shared address check, and `SendButton`/`useSendCooldown` the 60-second button.
+**Not run locally:** `go test -race` (no C compiler; CI runs it). One browser test, "a post scheduled a minute ahead goes live by itself" (`changelog.spec.ts`), fails against the image on the Windows development machine only: PocketBase's minute timer fires a few ms early there.
 
-Behaviour that differs or that the plan left open:
-- **Queue, one job holding the lane:** besides `runAt` at the end of the pause, a job that pauses its lane twice running waits 5 seconds more. Otherwise a priority-0 job would go first after every pause, for up to an invite's 7 days.
-- **Queue, `Reset` during a send:** a try that began before `Reset` doesn't pause the lane or count as a failure; its job runs again at once. `Reset(retryNow)` moves only jobs that were tried before (an attempt or a `lastError`), so 3B's delayed jobs keep their time.
-- **Cleanup** keeps each lane's latest success past 7 days, or an older failure would make `broken` true again.
-- **Error classes:** a reply that names a rate limit ("Rate limit exceeded") is `rate`, although `limit exceeded` also matches, unless it also mentions a quota or a daily, monthly or sending limit. The `recipient` wording isn't looked for in the greeting or the sign-in.
-- **`SendTest`** answers `You just sent a test email. Try again in a few seconds.` during its cooldown. Other sentences the plan had no text for: `Enter your Resend API key.`, `Enter the password for this mail server.`, `Enter your mail server's address and port.`, `Email is off. Set it up first.`
-- **Wizard, saying No to the saved sender** asks `Set up a different email sender instead?` (default No), which is how a saved one is changed. **MV-19's second run has this one extra question: press Enter.**
-- **Inline errors on blur** only show for a field that has something in it. An error appearing under an empty field moved "Sign in" and "Forgot your password?" while they were being clicked, and the click was lost. "Sign in" already had this bug.
-- **`/verify` with an old link when the signed-in address is already confirmed** says so instead of offering a new email.
-- **`/reset-password` with a refused link** replaces the form with `This link has expired`, because retrying can't work. With email off it says to ask the team.
-- **The intro on `/feedback`** ("tells you when it ships") stays: it's the spec's text and doesn't mention email.
-- **Designs:** the states of Settings → Email, its dialogs, the banner and the new invite are on a board of their own, `D-Settings-Email`, instead of inside `D-Settings`, which stays one coherent page. `D-Settings`' email row and `P-Auth`'s first two cards keep the 3B wording, which 3B switches to.
-- **e2e:** `LORT_E2E_WEB_PORT` moves Next off port 3000.
-- **Primary button hover** (`components/ui/button.tsx`): it faded towards the page, which dropped white text on the default pink below 4.5:1 in light. It now shifts away from the text colour instead. The bug was older; axe found it in the new dialogs.
+**Left open:** someone who knows an address can use up its 5 reset emails for the day. On phones the dashboard menu's first Escape can close a tooltip instead, and the menu stays open after choosing a section. At 768px long board names are cut inside their field. The last three are older than this phase or cosmetic.
 
-Checks and what's open:
-- Passed: `gofmt` on the changed files, `go vet`, `go test ./...` (no `-race`: no C compiler here), `pnpm typecheck`, `lint`, `test` and `build`, `test/wrapper.test.sh`, `test/container.sh` (50 checks), and `pnpm e2e` from source: 126 of 128, then the two failures fixed and `email.spec.ts` run again in light. The suite then ran in full against the image: 126 of 128.
-- **Open, not from this phase:** `changelog.spec.ts` "a post scheduled a minute ahead goes live by itself" fails against the image on this Windows machine, in both themes. PocketBase's minute timer fires a few ms before the minute there (`publishedAt` was 05:42:59.992), so a post due at :00 waits for the next tick, nearly a minute later, and the test's 90 seconds run out. Posts do go out. The code and the test are unchanged since Phase 2B.
-- Playwright's own Chromium build (1260) isn't installed on this machine; the runs used the installed 1259.
-
-### Differences after verification
-
-Round one (report on `32348a1`): 22 of 25 checks passed. MV-11, MV-21 and MV-22 failed; these are the fixes, with two findings from outside the checks.
-
-- **MV-11, the unconfirmed-email row:** the cause was `refreshUser()`. It returned false when another refresh had already changed the token, and React's double-run effects in development always make two. A new unit test under `StrictMode` failed on the old code. Any overlap, another tab included, could hide the row in production. It now returns true when the same person is still signed in, because every way the token changes also brings a fresh record. It still saves nothing for a session that ended.
-- **MV-21, Settings at 375px:** the page's grid column can now shrink, and the Team rows wrap their buttons below the name. The email dialog's buttons use `DialogFooter`, so they stack on phones. Once the column shrinks, the Boards table no longer fits it, so each board takes two lines with labelled switches when its card is under 512px wide (a container query). That also fixes the older finding about unreadable board names at 1024px and the sideways scroll at 768px, where longer names are still cut inside their field.
-- **MV-21, nested `<main>`:** `SidebarInset` is a `<div>`, since every dashboard page has its own `<main>`. That left the phone top bar outside any landmark, so it is a `<header>`, and the sidebar is a navigation landmark named "Dashboard". On the public pages the "Get your own board" card moved into the footer for the same reason. The changelog editor's `<main>` now holds its top bar too. `expectAccessible` now also checks axe's three `main`/uniqueness landmark rules and `region`.
-- **MV-21, focus:** the account dialog returns focus to what opened it, or to the account menu when that button is gone (Sign in). Inside Suggest something, the form that follows a sign-in step focuses its Title; it had the same problem.
-- **MV-22, "expected a native button":** a link that looks like a button is now a `Link` with `buttonVariants`, never `Button render={<Link>}`. Fixed everywhere it was used, not only on the two new pages.
-- **MV-22, hydration on `/dashboard/requests`:** older than this phase. The sidebar asks for the same counts, and the page hydrates later because it is inside `<Suspense>`. New `useHydrated()` (`lib/use-hydrated.ts`): use it on such a page for any query the dashboard shell also runs.
-- **Inviting yourself** is refused by the server with `You're already on the team.` (400), whatever the letter case, and nothing is queued. Inviting anyone else again still works.
-- **Designs:** `D-Settings-Email` has two new states: 9 (your own address) and 10 (the phone layouts).
-- **Round two** (report on `0444e95`): all 12 checks passed, with one finding fixed since. "Invite sent" ran off a 375px screen when the address was long. `DialogContent`'s column can now shrink and dialog titles and descriptions break long words, so this holds for every dialog. The invite e2e test uses a long address and measures the dialog at 375px.
-- **Final checks:** `gofmt` on the changed files, `go vet`, `go test ./...`, `pnpm typecheck`, `lint` and `test` (273), `test/wrapper.test.sh` (18), `test/container.sh` on a fresh image (50) and the full `pnpm e2e` from source in both themes (128 of 128) all pass. Not run: e2e against the image and the PowerShell wrapper tests.
-- **Left for later:** on phones, the dashboard menu's first Escape can close a tooltip instead of the menu, and the menu stays open after choosing a section. Neither is from this phase. At 768px, longer board names are cut inside their field.
-
-### Differences after review rounds
-
-Round one (CodeRabbit-Plus on `1d9fdaf`): eight findings, seven fixed, one declined.
-
-- **A board cap on reset emails** (Key Decisions, "Caps on account emails"): resets for **unconfirmed** accounts are refused once the board has queued 30 resets in the last hour. Confirmed accounts are never refused by it, so junk accounts can't block a real person's recovery. `verifiesAnHour` is now `boardAnHour`.
-- **Changed passwords:** a reset or invite job's payload also holds `revision`, a hash of the record's `tokenKey`. If the password changed since it was asked for, the job is skipped, so a used invite or an already reset password gets no fresh link. Asking again updates a waiting job's payload.
-- **One unfinished job per key:** `EnqueueOnce` and `HasWaiting` count `running` jobs as well as queued ones (Key Decisions, "One waiting job per key"), so a resend during a try can't send twice.
-- **Turning email off:** `CancelLane` cancels running jobs too, and a cancelled job is never queued again. A try already under way still finishes, and is saved as done if it succeeds. Both enqueue paths check `On()` inside their transaction.
-- **Provider** (Task list and `GET /api/lort/email`): `resend` now means host, port and username all match the preset, so "Other SMTP" pointed at `smtp.resend.com` on another port stays "Other SMTP".
-- **`.env` permissions:** `envfile.Write` removes group and other access from `.env` and `.env.previous` before writing into them, and refuses if it can't. Windows ACLs are left alone.
-- **`/reset-password`** drops this browser's saved session when it belongs to the account whose password was just reset.
-- **Declined, "require an encryption key before saving a password":** spec 1.4 says that with `LORT_TLS=off` and no key (local development) settings stay plaintext until a key is added. Setup always writes a key.
-- **CI:** `TestCheckGivesUp` set the fake mail server's `Silent` without its lock, which the race detector caught.
-
-Round two (on `1d468d1`): seven findings, five fixed, two declined, one declined in part.
-
-- **A request during a try** (`jobs`): if `EnqueueOnce` gives a running job a new payload, a try that ends it leaves it queued again with no attempts used. A retry uses the deadline as it is now, not as it was claimed.
-- **Stale requests:** a reset or invite whose record is from before a password change is dropped inside the enqueue transaction, so it can't overwrite a newer one.
-- **Turning email off** marks it off inside the transaction, before the settings reload, and reloads the saved settings if the transaction fails.
-- **`/reset-password`:** the new `dropEndedSession` (`lib/auth.ts`) asks the server whether this account's saved session still works and drops it if not, which also covers a token refreshed during the reset.
-- **`envfile`:** `.previous` is emptied only after its permissions are tightened. **Declined:** replacing `.env` with a new file. It is written in place to keep its owner and ACLs, and the attack needs a reader that opened the old file before setup ran.
-- **Declined, rows queued before `revision`:** the `jobs` collection is new in this phase, so no released board has any.
-- **Declined, saving the chosen provider:** "Other SMTP" with Resend's host, port and username is the Resend preset, and checking it as Resend is right.
-- **CI:** one test file in round one's commit wasn't gofmt-clean.
-
-### Differences after polish
-
-The owner passed MV-23 (real Resend) and asked for the emails to read as coming from the app's feedback board, not the app. This replaces the wording in **Exact Values → Emails** and MV-2.
-
-- Every email calls its sender `<App> feedback board` (`brand.BoardName()` in `mail/render.go`): the From name, the header, the footer (`Sent by the <App> feedback board.`) and the plain-text signature. 3B's emails should use it too.
-- With a logo, the header is the logo with `<App> feedback board` under it.
-- Subjects: `Confirm your email for the <App> feedback board`, `Reset your <App> feedback board password`, `<Name> invited you to the <App> feedback board team`, `Email works on the <App> feedback board`.
-- Body lines: `Didn't sign up for the <App> feedback board?…`, `…your account on the <App> feedback board.…`, `The <App> feedback board runs on Lort.`
-- `P-Email` shows the new wording, on the canvas and in `design/canvas/`.
+**For 3B**
+- Every email calls its sender `brand.BoardName()` (`mail/render.go`); use it for notification emails too.
+- A handler returns `jobs.Skip{Reason}` to end a job as `done` when the check before sending fails. `Reset(retryNow)` moves only jobs already tried, so delayed jobs keep their time.
+- If the unsubscribe page's address holds a token, add it to `holdsToken` in `web.go`, which drives both the `no-referrer` rule and the log rule.
+- Switch the inbox step, the Settings lede and the completion toast to the canvas wording (see "Copy that has to wait for 3B"). `D-Settings`' email row and `P-Auth`'s first two cards already show it.
+- `useHydrated()` (`lib/use-hydrated.ts`): use it on a page inside `<Suspense>` for any query the dashboard shell also runs.
