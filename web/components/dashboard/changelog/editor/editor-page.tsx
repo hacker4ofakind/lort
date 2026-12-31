@@ -20,7 +20,7 @@ import { SlugField } from "@/components/dashboard/changelog/editor/slug-field"
 import { CONFLICT, SIGNED_OUT, useAutosave, type Autosave } from "@/components/dashboard/changelog/editor/use-autosave"
 import { useDelayedUnpublish } from "@/components/dashboard/changelog/editor/use-delayed-unpublish"
 import { previewData, useEditorForm, type PostContent } from "@/components/dashboard/changelog/editor/use-editor-form"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
@@ -288,7 +288,7 @@ function Editor({ post }: { post: EditorPost }) {
   )
 
   return (
-    <div>
+    <main>
       <div className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b border-surface-2 px-4 py-3 sm:gap-x-3.5 sm:px-7 md:py-0">
         <BackLink />
         <SaveState autosave={autosave} />
@@ -299,9 +299,9 @@ function Editor({ post }: { post: EditorPost }) {
         </Button>
         {live ? (
           <>
-            <Button variant="ghost" className="max-sm:hidden" render={<Link href={`/changelog/${server.slug}`} />}>
+            <Link href={`/changelog/${server.slug}`} className={buttonVariants({ variant: "ghost", className: "max-sm:hidden" })}>
               View post
-            </Button>
+            </Link>
             <Button variant="secondary" disabled={actionPending} onClick={() => unpub.unpublish()}>
               Unpublish
             </Button>
@@ -393,13 +393,13 @@ function Editor({ post }: { post: EditorPost }) {
       {autosave.status === "signed-out" && (
         <div role="alert" className="flex flex-wrap items-center gap-3 border-b bg-surface-2 px-4 py-3 sm:px-7">
           <span className="flex-1 text-label font-normal">{SIGNED_OUT}</span>
-          <Button size="sm" variant="secondary" render={<a href="/dashboard/login" target="_blank" rel="noopener" />}>
+          <a href="/dashboard/login" target="_blank" rel="noopener" className={buttonVariants({ variant: "secondary", size: "sm" })}>
             Sign in
-          </Button>
+          </a>
         </div>
       )}
 
-      <main className="px-4 pt-10 pb-20 sm:px-8">
+      <div className="px-4 pt-10 pb-20 sm:px-8">
         {preview && (
           <div className="mx-auto max-w-[760px]">
             <PostView {...previewData(id, form, server, config)} />
@@ -493,7 +493,7 @@ function Editor({ post }: { post: EditorPost }) {
             }}
           />
         </article>
-      </main>
-    </div>
+      </div>
+    </main>
   )
 }

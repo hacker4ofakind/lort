@@ -3,7 +3,7 @@ import { Bone } from "@/components/lort/bone"
 /** The editor while the post loads: the bar stays real, its fields and the page are bones. */
 export function EditorSkeleton({ bar }: { bar: React.ReactNode }) {
   return (
-    <div aria-busy="true" aria-label="Loading the post">
+    <main aria-busy="true" aria-label="Loading the post">
       <div className="flex h-16 items-center gap-3.5 border-b border-surface-2 px-4 sm:px-7">
         {bar}
         <span className="flex-1" />
@@ -24,6 +24,6 @@ export function EditorSkeleton({ bar }: { bar: React.ReactNode }) {
           ))}
         </div>
       </div>
-    </div>
+    </main>
   )
 }

@@ -7,7 +7,7 @@ import { ClientResponseError, getTokenPayload } from "pocketbase"
 import { useConfig } from "@/app/providers"
 import { ForgotPassword } from "@/components/board/forgot-password"
 import { CardPage } from "@/components/board/step-title"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -61,9 +61,9 @@ function ResetPassword() {
     return (
       <CardPage title="You're all set" changed={changed}>
         <p className="text-body text-ink-2">Sign in with your new password from the top bar.</p>
-        <Button render={<Link href="/feedback" />} variant="secondary" className="w-full">
+        <Link href="/feedback" className={buttonVariants({ variant: "secondary", className: "w-full" })}>
           Back to the board
-        </Button>
+        </Link>
       </CardPage>
     )
   }

@@ -58,7 +58,12 @@ export async function signInAdmin(page: Page) {
   await page.waitForURL(/\/dashboard\/requests/)
 }
 
-/** axe on the current page: no WCAG 2.2 A/AA violations. */
+/** Nothing makes the page itself scroll sideways. */
+export async function expectNoSidewaysScroll(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+}
+
+/** axe on the current page: no WCAG 2.2 A/AA violations, and sound landmarks. */
 export async function expectAccessible(page: Page) {
   // Let opening animations (dialogs fade and zoom in over 150 ms) finish first: axe measures
   // contrast on what's painted, and a half-faded dialog reads as low contrast. Infinite
@@ -71,7 +76,13 @@ export async function expectAccessible(page: Page) {
         .map((a) => a.finished.catch(() => undefined))
     )
   )
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()
+  const results = await new AxeBuilder({ page })
+    .options({
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      // Best practices rather than WCAG, but a page has one <main>, and nothing outside its landmarks.
+      rules: Object.fromEntries(["landmark-main-is-top-level", "landmark-no-duplicate-main", "landmark-unique", "region"].map((r) => [r, { enabled: true }])),
+    })
+    .analyze()
   if (process.env.AXE_DEBUG)
     for (const v of results.violations)
       for (const n of v.nodes) console.log(`[axe] ${page.url()} ${v.id}\n${n.html}\n${n.failureSummary}\n`)

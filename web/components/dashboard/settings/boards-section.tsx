@@ -41,7 +41,9 @@ import { pbAdmin } from "@/lib/pocketbase"
 import { keys } from "@/lib/query"
 import { cn } from "@/lib/utils"
 
-const GRID = "grid grid-cols-[32px_minmax(0,1fr)_88px_120px_36px] items-center gap-3"
+// A table when the card has room for it. Narrower than that (phones, and beside both sidebars) each
+// board takes two lines: its name, then its switches with their own labels.
+const GRID = "grid grid-cols-[32px_minmax(0,1fr)_36px] items-center gap-x-3 gap-y-1.5 @lg:grid-cols-[32px_minmax(0,1fr)_88px_120px_36px]"
 
 /** Boards: drag to reorder (the top one is the default), Public and Needs approval switches, rename, add, delete. */
 export function BoardsSection() {
@@ -95,32 +97,34 @@ export function BoardsSection() {
       title="Boards"
       lede="The top board is the default for new suggestions. Private boards are only visible to your team."
     >
-      <div className={cn(GRID, "pb-1.5 text-[12px] font-bold text-muted-foreground")}>
-        <span />
-        <span>Board</span>
-        <span>Public</span>
-        <span>Needs approval</span>
-        <span />
+      <div className="@container">
+        <div className={cn(GRID, "pb-1.5 text-[12px] font-bold text-muted-foreground @max-lg:hidden")}>
+          <span />
+          <span>Board</span>
+          <span>Public</span>
+          <span>Needs approval</span>
+          <span />
+        </div>
+        {boards.isPending ? (
+          [0, 1].map((i) => (
+            <div key={i} className={cn(GRID, "border-t py-2.5")}>
+              <Bone w={16} h={16} />
+              <Bone w="40%" h={14} />
+              <Bone w={30} h={18} className="@max-lg:hidden" />
+              <Bone w={30} h={18} className="@max-lg:hidden" />
+              <span />
+            </div>
+          ))
+        ) : (
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+            <SortableContext items={list.map((b) => b.id)} strategy={verticalListSortingStrategy}>
+              {list.map((b, i) => (
+                <BoardRow key={b.id} board={b} isDefault={i === 0} others={list.filter((o) => o.id !== b.id)} autoFocus={b.id === newId} />
+              ))}
+            </SortableContext>
+          </DndContext>
+        )}
       </div>
-      {boards.isPending ? (
-        [0, 1].map((i) => (
-          <div key={i} className={cn(GRID, "border-t py-2.5")}>
-            <Bone w={16} h={16} />
-            <Bone w="40%" h={14} />
-            <Bone w={30} h={18} />
-            <Bone w={30} h={18} />
-            <span />
-          </div>
-        ))
-      ) : (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-          <SortableContext items={list.map((b) => b.id)} strategy={verticalListSortingStrategy}>
-            {list.map((b, i) => (
-              <BoardRow key={b.id} board={b} isDefault={i === 0} others={list.filter((o) => o.id !== b.id)} autoFocus={b.id === newId} />
-            ))}
-          </SortableContext>
-        </DndContext>
-      )}
       <div className="border-t pt-3">
         <Button variant="secondary" size="sm" onClick={add}>
           <IconPlus />
@@ -155,13 +159,13 @@ function BoardRow({ board: b, isDefault, others, autoFocus }: { board: Board; is
       <Button variant="ghost" size="icon-sm" className="cursor-grab touch-none" aria-label={`Reorder ${b.name}`} {...attributes} {...listeners}>
         <IconGripVertical />
       </Button>
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Input
           aria-label={`Name of ${b.name}`}
           autoFocus={autoFocus}
           value={name}
           maxLength={60}
-          className="h-9 border-transparent bg-transparent px-2.5 font-semibold hover:border-border focus-visible:border-border"
+          className="h-9 flex-[1_1_7rem] border-transparent bg-transparent px-2.5 font-semibold hover:border-border focus-visible:border-border"
           onChange={(e) => setName(e.target.value)}
           onBlur={() => {
             if (name.trim() && name.trim() !== b.name) void update({ name: name.trim() }, "Renamed the board.")
@@ -171,20 +175,37 @@ function BoardRow({ board: b, isDefault, others, autoFocus }: { board: Board; is
         />
         {isDefault && <Badge variant="secondary">Default</Badge>}
       </div>
-      <Switch
-        aria-label={`${b.name} is public`}
-        checked={b.isPublic}
-        onCheckedChange={(on) => void update({ isPublic: on }, on ? `${b.name} is public now.` : `${b.name} is private now.`)}
-      />
-      <Switch
-        aria-label={`${b.name} needs approval`}
-        checked={b.requireApproval}
-        onCheckedChange={(on) =>
-          void update({ requireApproval: on }, on ? "New ideas there wait for your approval." : "New ideas there go straight on the board.")
-        }
-      />
+      <div className="col-span-2 col-start-2 row-start-2 flex flex-wrap gap-x-5 gap-y-2 pb-1 pl-2.5 @lg:contents">
+        <div className="flex items-center gap-2">
+          <Switch
+            aria-label={`${b.name} is public`}
+            checked={b.isPublic}
+            onCheckedChange={(on) => void update({ isPublic: on }, on ? `${b.name} is public now.` : `${b.name} is private now.`)}
+          />
+          <NarrowLabel>Public</NarrowLabel>
+        </div>
+        <div className="flex items-center gap-2">
+          <Switch
+            aria-label={`${b.name} needs approval`}
+            checked={b.requireApproval}
+            onCheckedChange={(on) =>
+              void update({ requireApproval: on }, on ? "New ideas there wait for your approval." : "New ideas there go straight on the board.")
+            }
+          />
+          <NarrowLabel>Needs approval</NarrowLabel>
+        </div>
+      </div>
       <DeleteBoard board={b} others={others} />
     </div>
+  )
+}
+
+/** What a switch is for, where the column headings don't show. The switch's own name says it to screen readers. */
+function NarrowLabel({ children }: { children: string }) {
+  return (
+    <span aria-hidden className="text-caption font-normal text-muted-foreground @lg:hidden">
+      {children}
+    </span>
   )
 }
 
@@ -196,7 +217,14 @@ function DeleteBoard({ board: b, others }: { board: Board; others: Board[] }) {
   const [pending, setPending] = useState(false)
   return (
     <>
-      <Button variant="ghost" size="icon-sm" aria-label={`Delete ${b.name}`} disabled={others.length === 0} onClick={() => setOpen(true)}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="col-start-3 row-start-1 @lg:col-auto @lg:row-auto"
+        aria-label={`Delete ${b.name}`}
+        disabled={others.length === 0}
+        onClick={() => setOpen(true)}
+      >
         <IconX />
       </Button>
       <AlertDialog open={open} onOpenChange={setOpen}>

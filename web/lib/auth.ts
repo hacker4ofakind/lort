@@ -51,16 +51,18 @@ export function useUser() {
 
 /**
  * Fetches the signed-in board user's record again: a link opened on another device confirms the
- * address there, and this browser's saved copy doesn't know. The answer only counts for the
- * session that asked, so one arriving after a sign-out can't bring the session back. False when
- * it couldn't be fetched.
+ * address there, and this browser's saved copy doesn't know. The answer is only saved for the
+ * session that asked, so one arriving after a sign-out can't bring the session back. When another
+ * refresh got there first (it changes the token), the saved record is already fresh. False when
+ * it couldn't be fetched or the person has gone.
  */
 export async function refreshUser(): Promise<boolean> {
   const session = pb.authStore.token
+  const user = pb.authStore.record?.id
   if (!pb.authStore.isValid) return false
   try {
     const res = await pb.send<{ token: string; record: RecordModel }>("/api/collections/users/auth-refresh", { method: "POST" })
-    if (pb.authStore.token !== session) return false
+    if (pb.authStore.token !== session) return !!user && pb.authStore.record?.id === user
     pb.authStore.save(res.token, res.record)
     return true
   } catch {

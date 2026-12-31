@@ -214,6 +214,27 @@ func TestInviteEmail(t *testing.T) {
 	}
 }
 
+func TestInvitingYourselfIsRefused(t *testing.T) {
+	f := newFixture(t)
+	f.emailOn(t)
+	auth := testutil.Token(t, f.su)
+	for _, email := range []string{"luk@driftnote.app", " Luk@Driftnote.app "} {
+		s, b := f.call(t, "POST", "/api/lort/team/invite", auth, `{"email":"`+email+`","send":true}`)
+		if s != 400 || !strings.Contains(b, "You're already on the team.") || strings.Contains(b, "token=") {
+			t.Errorf("%q = %d %s", email, s, b)
+		}
+	}
+	if n := f.jobCount(t, "mail.invite"); n != 0 {
+		t.Errorf("queued %d emails", n)
+	}
+	// Anyone else can be invited again, for a fresh link.
+	for range 2 {
+		if s, b := f.call(t, "POST", "/api/lort/team/invite", auth, `{"email":"sofia@driftnote.app","send":true}`); s != 200 || !strings.Contains(b, `"emailed":true`) {
+			t.Errorf("sofia = %d %s", s, b)
+		}
+	}
+}
+
 func TestInvitingABoardUserSignsThemOut(t *testing.T) {
 	f := newFixture(t)
 	old := testutil.Token(t, f.mara)

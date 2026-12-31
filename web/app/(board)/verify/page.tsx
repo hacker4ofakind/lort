@@ -7,7 +7,7 @@ import { ClientResponseError } from "pocketbase"
 import { useConfig } from "@/app/providers"
 import { ResendVerification } from "@/components/board/send-email"
 import { CardPage } from "@/components/board/step-title"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { refreshUser, useUser } from "@/lib/auth"
 import { errorMessage } from "@/lib/errors"
@@ -58,9 +58,9 @@ function Verify() {
   }
 
   const back = (
-    <Button render={<Link href="/feedback" />} variant="secondary" className="w-full">
+    <Link href="/feedback" className={buttonVariants({ variant: "secondary", className: "w-full" })}>
       Back to the board
-    </Button>
+    </Link>
   )
 
   if (state === "done") {

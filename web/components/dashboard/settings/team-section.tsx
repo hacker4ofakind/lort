@@ -65,23 +65,25 @@ function MemberRow({ member: m, you, founder }: { member: TeamMember; you: boole
   const qc = useQueryClient()
   const name = m.name || m.email.split("@")[0]
   return (
-    <div className="flex items-center gap-4 border-t py-3.5 first:border-t-0">
-      <PersonAvatar person={{ id: "", name, team: true }} size={34} />
-      <div className="min-w-0 flex-1">
-        <b className="block text-[15px] font-semibold">
-          {name}
-          {you && (
-            <Badge variant="secondary" className="ml-1.5">
-              You
-            </Badge>
-          )}
-        </b>
-        <span className="block truncate text-caption font-normal text-muted-foreground">
-          {m.email} · {founder ? "set up Lort" : `invited ${shortDate(m.created)}`}
-        </span>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t py-3.5 first:border-t-0">
+      <div className="flex min-w-0 flex-1 basis-56 items-center gap-4">
+        <PersonAvatar person={{ id: "", name, team: true }} size={34} />
+        <div className="min-w-0 flex-1">
+          <b className="block text-[15px] font-semibold break-words">
+            {name}
+            {you && (
+              <Badge variant="secondary" className="ml-1.5">
+                You
+              </Badge>
+            )}
+          </b>
+          <span className="block truncate text-caption font-normal text-muted-foreground">
+            {m.email} · {founder ? "set up Lort" : `invited ${shortDate(m.created)}`}
+          </span>
+        </div>
       </div>
       {!you && (
-        <>
+        <div className="ml-auto flex flex-wrap justify-end gap-x-4 gap-y-2">
           <Button
             variant="ghost"
             size="sm"
@@ -121,7 +123,7 @@ function MemberRow({ member: m, you, founder }: { member: TeamMember; you: boole
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
-        </>
+        </div>
       )}
     </div>
   )

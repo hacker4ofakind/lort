@@ -20,6 +20,7 @@ export function AuthGateProvider({ children }: { children: React.ReactNode }) {
   const { features } = useConfig()
   const [open, setOpen] = useState(false)
   const [inbox, setInbox] = useState("") // the address whose inbox step is showing
+  const opener = useRef<Element | null>(null)
   const pending = useRef<(() => void) | undefined>(undefined)
 
   const requireUser = useCallback<RequireUser>((then) => {
@@ -28,6 +29,7 @@ export function AuthGateProvider({ children }: { children: React.ReactNode }) {
       return
     }
     pending.current = then
+    opener.current = document.activeElement
     setInbox("")
     setOpen(true)
   }, [])
@@ -46,7 +48,12 @@ export function AuthGateProvider({ children }: { children: React.ReactNode }) {
           if (!o) setInbox("")
         }}
       >
-        <DialogContent className="sm:max-w-[420px]">
+        <DialogContent
+          className="sm:max-w-[420px]"
+          // Signing in replaces some of the buttons that open this ("Sign in" itself), and focus would
+          // fall to the page. It goes to the account menu then.
+          finalFocus={() => opener.current?.isConnected || accountButton()}
+        >
           {inbox ? (
             <CheckInbox email={inbox} onDone={() => setOpen(false)} />
           ) : (
@@ -66,6 +73,12 @@ export function AuthGateProvider({ children }: { children: React.ReactNode }) {
       </Dialog>
     </AuthGateContext.Provider>
   )
+}
+
+/** The account menu's button that's on screen: phones and wider screens each have their own. */
+function accountButton(): HTMLElement | null {
+  const all = [...document.querySelectorAll<HTMLElement>("[data-account]")]
+  return all.find((el) => el.checkVisibility?.() ?? true) ?? null
 }
 
 /** Outside the public site (the dashboard, where the admin is always signed in) it just runs `then`. */

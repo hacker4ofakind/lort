@@ -17,7 +17,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel, FieldTitle } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
@@ -268,10 +268,10 @@ function EmailForm({ status: opened, onDone }: { status: EmailStatus; onDone: ()
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <DialogFooter>
         {s.on && (
           <AlertDialog open={confirming} onOpenChange={setConfirming}>
-            <AlertDialogTrigger render={<Button type="button" variant="destructive" disabled={saving} />}>Turn off email</AlertDialogTrigger>
+            <AlertDialogTrigger render={<Button type="button" variant="destructive" disabled={saving} className="sm:mr-auto" />}>Turn off email</AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>Turn off email?</AlertDialogTitle>
@@ -286,7 +286,6 @@ function EmailForm({ status: opened, onDone }: { status: EmailStatus; onDone: ()
             </AlertDialogContent>
           </AlertDialog>
         )}
-        <span className="flex-1" />
         <Button type="button" variant="ghost" onClick={onDone}>
           Cancel
         </Button>
@@ -294,7 +293,7 @@ function EmailForm({ status: opened, onDone }: { status: EmailStatus; onDone: ()
           {saving && <Spinner aria-hidden />}
           {saving ? "Checking the connection…" : "Save"}
         </Button>
-      </div>
+      </DialogFooter>
     </form>
   )
 }

@@ -170,6 +170,14 @@ describe("Invite an admin", () => {
     expect(api.invite).toHaveBeenCalledWith(expect.anything(), "sofia@driftnote.app", true)
   })
 
+  it("shows why it was refused, in the form", async () => {
+    api.invite.mockRejectedValue(new ClientResponseError({ status: 400, response: { message: "You're already on the team.", data: {} } }))
+    await open()
+    await userEvent.click(screen.getByRole("button", { name: "Send invite" }))
+    expect(await screen.findByText("You're already on the team.")).toBeInTheDocument()
+    expect(screen.queryByText("Invite sent")).toBeNull()
+  })
+
   it("only makes a link when email is off", async () => {
     features.email = false
     api.invite.mockResolvedValue({ link: "https://f.example/x", emailed: false })

@@ -54,6 +54,7 @@ import { keys } from "@/lib/query"
 import { useLiveRefresh } from "@/lib/realtime"
 import { OPEN_STATUSES, type Status } from "@/lib/status"
 import { useCooldown } from "@/lib/use-cooldown"
+import { useHydrated } from "@/lib/use-hydrated"
 import { clearUrlSearch, useUrlSearch } from "@/lib/use-url-search"
 
 const SORTS: { value: TableSort; label: string }[] = [
@@ -94,6 +95,7 @@ export function RequestsPage() {
     )
   )
 
+  const hydrated = useHydrated()
   const counts = useQuery({
     queryKey: keys.stats,
     queryFn: () => stats(pbAdmin),
@@ -128,7 +130,7 @@ export function RequestsPage() {
           <h1 className="font-display text-[30px] font-extrabold tracking-[-0.025em]">
             Requests
           </h1>
-          {counts.data ? (
+          {hydrated && counts.data ? (
             <span className="mt-1.5 text-label font-normal text-muted-foreground">
               {counts.data.total} total · {counts.data.waiting} waiting for you
             </span>

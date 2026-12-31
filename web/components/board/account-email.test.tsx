@@ -1,8 +1,10 @@
+import { StrictMode } from "react"
 import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { ClientResponseError } from "pocketbase"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AccountMenu } from "@/components/board/account-menu"
 import { AuthGateProvider } from "@/components/board/auth-gate"
 import { ProfileDialog } from "@/components/board/profile-dialog"
 import { SuggestDialog } from "@/components/board/suggest-dialog"
@@ -114,6 +116,27 @@ describe("signing up from a sticker", () => {
   })
 })
 
+describe("closing the inbox step", () => {
+  it("gives the focus back to what opened it", async () => {
+    board()
+    await userEvent.click(screen.getByRole("button", { name: "Vote" }))
+    await signUp()
+    await userEvent.click(await screen.findByRole("button", { name: "Skip for now" }))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Vote" })).toHaveFocus())
+  })
+
+  it("moves the focus to the account menu when Sign in opened it and is gone", async () => {
+    render(wrap(<AuthGateProvider><AccountMenu /></AuthGateProvider>))
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }))
+    await signUp()
+    await screen.findByRole("heading", { name: "Check your inbox" })
+    verified = true
+    act(() => void window.dispatchEvent(new Event("focus")))
+    await userEvent.click(await screen.findByRole("button", { name: "Continue" }))
+    await waitFor(() => expect(screen.getByRole("button", { name: /your account/ })).toHaveFocus())
+  })
+})
+
 describe("Suggest something", () => {
   const seen: string[] = []
   const dialog = (open: boolean) => wrap(<SuggestDialog open={open} onOpenChange={() => {}} boards={[{ id: "b1", name: "Features" }]} />)
@@ -128,7 +151,7 @@ describe("Suggest something", () => {
     await signUp()
     await screen.findByRole("heading", { name: "Check your inbox" })
     await userEvent.click(screen.getByRole("button", { name: "Skip for now" }))
-    expect(await screen.findByLabelText("Title")).toBeInTheDocument()
+    expect(await screen.findByLabelText("Title")).toHaveFocus()
     watch.disconnect()
     expect(seen[0]).toBe("inbox")
 
@@ -194,6 +217,20 @@ describe("Your profile", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Send the email" }))
     expect(await screen.findByText("On its way to old@example.com")).toBeInTheDocument()
     expect(sent).toEqual(["verify old@example.com"])
+  })
+
+  it("offers it too when two refreshes overlap, as in development", async () => {
+    signIn({ email: "twice@example.com" })
+    await pb.collection("users").authWithPassword("twice@example.com", "x")
+    // Every answer carries a new token, as the real server's do a second apart.
+    const real = vi.mocked(pb.send).getMockImplementation()!
+    let answers = 0
+    vi.mocked(pb.send).mockImplementation(async (path, options) =>
+      path.endsWith("/auth-refresh") ? { ...((await real(path, options)) as object), token: fakeToken({ n: ++answers }) } : real(path, options)
+    )
+    render(<StrictMode>{wrap(<ProfileDialog open onOpenChange={() => {}} />)}</StrictMode>)
+    expect(await screen.findByRole("button", { name: "Send the email" })).toBeInTheDocument()
+    expect(answers).toBe(2)
   })
 
   it("has no row once a fresh record says it's confirmed, or when email is off", async () => {

@@ -80,13 +80,24 @@ export function SuggestDialog({ open, onOpenChange, team = false, boards, roadma
   // Set before the new account is signed in: the form shows as soon as there is a user, and must
   // not flash before the inbox step.
   const [inbox, setInbox] = useState("")
+  // The form follows a sign-in step: it takes the focus the step had.
+  const [stepped, setStepped] = useState(false)
+  if (open && !user && !team && !stepped) setStepped(true)
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={(o) => !o && setInbox("")}>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={(o) => {
+        if (o) return
+        setInbox("")
+        setStepped(false)
+      }}
+    >
       <DialogContent className="top-[72px] max-h-[calc(100dvh-96px)] translate-y-0 overflow-y-auto px-[26px] pt-6 pb-5 sm:max-w-[640px]">
         {user && inbox ? (
           <CheckInbox email={inbox} onDone={() => setInbox("")} />
         ) : user || team ? (
-          <SuggestForm team={team} boards={boards} roadmapStatus={roadmapStatus} onCreated={onCreated} onDone={() => onOpenChange(false)} />
+          <SuggestForm focusTitle={stepped} team={team} boards={boards} roadmapStatus={roadmapStatus} onCreated={onCreated} onDone={() => onOpenChange(false)} />
         ) : (
           <AuthForm
             heading={`Sign in to suggest something for ${config.appName}`}
@@ -101,12 +112,14 @@ export function SuggestDialog({ open, onOpenChange, team = false, boards, roadma
 const COLUMN_NAME = { planned: "Planned", progress: "In progress" } as const
 
 function SuggestForm({
+  focusTitle,
   team,
   boards,
   roadmapStatus,
   onCreated,
   onDone,
 }: {
+  focusTitle: boolean
   team: boolean
   boards: Ref[]
   roadmapStatus?: "planned" | "progress"
@@ -190,6 +203,7 @@ function SuggestForm({
         <FieldLabel htmlFor="suggest-title">Title</FieldLabel>
         <Input
           id="suggest-title"
+          autoFocus={focusTitle}
           value={title}
           maxLength={140}
           placeholder="Dark theme for writing at night"

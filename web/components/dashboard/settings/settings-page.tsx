@@ -95,7 +95,7 @@ export function SettingsPage() {
 
   return (
     <main className="px-4 pt-6 pb-20 sm:px-10 sm:pt-[30px]">
-      <div className="mx-auto grid max-w-[1040px] items-start gap-8 md:grid-cols-[190px_minmax(0,1fr)]">
+      <div className="mx-auto grid max-w-[1040px] grid-cols-[minmax(0,1fr)] items-start gap-8 md:grid-cols-[190px_minmax(0,1fr)]">
         <nav aria-label="Settings sections" className="md:sticky md:top-6">
           <h1 className="mb-3.5 ml-3 font-display text-[30px] font-extrabold tracking-[-0.025em]">Settings</h1>
           {TOC.map((g) => (

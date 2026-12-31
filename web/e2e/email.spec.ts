@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
-import { ADMIN, clearMail, expectAccessible, linkIn, mailFor, setEmail, setMailMode, signInAdmin, testEmail, unique } from "./helpers"
+import { ADMIN, clearMail, expectAccessible, expectNoSidewaysScroll, linkIn, mailFor, setEmail, setMailMode, signInAdmin, testEmail, unique } from "./helpers"
 
 // Email is on for this file only: the other specs sign people up and expect no inbox step.
 test.beforeAll(async ({ request }) => {
@@ -50,6 +50,7 @@ test("sign up, confirm from the email on another device, and the first page noti
   await expectAccessible(page)
   await page.getByRole("button", { name: "Continue" }).click()
   await expect(page.getByRole("dialog")).toBeHidden()
+  await expect(page.getByRole("button", { name: /your account/ })).toBeFocused() // Sign in is gone
 })
 
 test("signing up inside Suggest something shows the inbox step, then the form", async ({ page }) => {
@@ -62,7 +63,7 @@ test("signing up inside Suggest something shows the inbox step, then the form", 
   await expect(dialog.getByRole("heading", { name: "Check your inbox" })).toBeVisible()
   await expect(dialog.getByLabel("Title")).toHaveCount(0)
   await dialog.getByRole("button", { name: "Skip for now" }).click()
-  await expect(dialog.getByLabel("Title")).toBeVisible()
+  await expect(dialog.getByLabel("Title")).toBeFocused()
   await page.keyboard.press("Escape")
 
   // Not confirmed yet, so Your profile offers the email again.
@@ -130,6 +131,9 @@ test("an invite arrives by email and leads into the dashboard", async ({ page, r
   await signInAdmin(page)
   await page.goto("/dashboard/settings")
   await page.getByRole("button", { name: "Invite an admin" }).click()
+  await page.getByLabel("Their email").fill(ADMIN.email)
+  await page.getByRole("button", { name: "Send invite" }).click()
+  await expect(page.getByText("You're already on the team.")).toBeVisible()
   await page.getByLabel("Their email").fill(email)
   await page.getByRole("button", { name: "Send invite" }).click()
   await expect(page.getByRole("dialog", { name: "Invite sent" })).toBeVisible()
@@ -144,6 +148,18 @@ test("an invite arrives by email and leads into the dashboard", async ({ page, r
   await invitee.getByRole("button", { name: "Join the team" }).click()
   await invitee.waitForURL(/\/dashboard\/requests/)
   await invitee.close()
+
+  // Settings fits a phone, and the narrow column beside both sidebars.
+  await page.getByRole("button", { name: "Done" }).click()
+  for (const width of [375, 768, 1024]) {
+    await page.setViewportSize({ width, height: 812 })
+    await expect(page.getByRole("button", { name: "Copy invite link" }).last()).toBeVisible()
+    await expect(page.getByRole("button", { name: "Send a test email" })).toBeVisible()
+    await expectNoSidewaysScroll(page)
+    // Each board's name has room to be read.
+    for (const name of await page.locator("#boards input[aria-label^='Name of']").all()) expect((await name.boundingBox())!.width).toBeGreaterThan(75)
+    await expectAccessible(page)
+  }
 })
 
 test("the settings: wrong details, a test email, and off and on again", async ({ page, request }) => {

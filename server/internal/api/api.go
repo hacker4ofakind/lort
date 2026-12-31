@@ -329,7 +329,11 @@ func (d Deps) teamInvite(e *core.RequestEvent) error {
 	if err := e.BindBody(&body); err != nil || !strings.Contains(body.Email, "@") {
 		return e.BadRequestError("Enter an email address.", err)
 	}
-	su, err := team.Invite(e.App, strings.TrimSpace(body.Email))
+	email := strings.TrimSpace(body.Email)
+	if strings.EqualFold(email, e.Auth.Email()) {
+		return e.BadRequestError("You're already on the team.", nil)
+	}
+	su, err := team.Invite(e.App, email)
 	if err != nil {
 		return fail(e, err)
 	}

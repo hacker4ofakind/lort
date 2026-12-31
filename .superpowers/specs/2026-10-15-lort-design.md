@@ -315,7 +315,7 @@ One page with an in-page table of contents grouped as **Your board** (Branding, 
 - **Boards:** drag to reorder; per board Public and Needs approval switches; the top board is the default; add, rename, delete (only when empty, or move its requests to another board first).
 - **Tags:** add, rename, reorder, delete (removes it from requests).
 - **Roadmap:** "Show the roadmap publicly".
-- **Team:** admins with "You", invited date, Remove; "Invite an admin" creates a pending superuser and an invite link (emailed when email is on, otherwise shown to copy) valid 7 days. If the invitee's email already has a board account, its password and sessions are revoked when it becomes a team profile, verified or not: anyone can sign up with someone else's email, and confirming it doesn't prove who chose the password. The admin reaches the profile through the dashboard.
+- **Team:** admins with "You", invited date, Remove; "Invite an admin" creates a pending superuser and an invite link (emailed when email is on, otherwise shown to copy) valid 7 days. You can't invite your own address ("You're already on the team."); inviting anyone else again makes a fresh link. If the invitee's email already has a board account, its password and sessions are revoked when it becomes a team profile, verified or not: anyone can sign up with someone else's email, and confirming it doesn't prove who chose the password. The admin reaches the profile through the dashboard.
 - **Email:** status card ("Connected through Resend · Sending as … · N verified subscribers"), Send a test email, Change (guided Resend or SMTP form). Turning email off disables every email feature and queues nothing.
 - **Voice dictation:**
   - Switch: "Let people dictate comments".
