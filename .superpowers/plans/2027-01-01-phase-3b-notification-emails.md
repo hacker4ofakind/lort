@@ -141,7 +141,7 @@ This is plan 2 of Phase 3. Plan 1 (`2026-12-30-phase-3a-email-foundation.md`) is
 - The one-click POST has the form body `List-Unsubscribe=One-Click`, no cookies and no JSON. Read `token` and `kind` from the query string only, and answer 200 directly, never with a redirect.
 - Add `/unsubscribe` and `/api/lort/unsubscribe` to `holdsToken`. The API route doesn't pass through `secure()`, so set `Referrer-Policy: no-referrer` on its redirect itself.
 - Re-read the user inside the transaction before changing `notify`, and change only the kinds asked for.
-- PocketBase saves every column, so any profile update reads `notify` again, with or without `emails`, and one that holds `emails` applies only the fields it changed to a record read inside the transaction. Saving a name can't undo an unsubscribe.
+- PocketBase saves every column, so every users update applies only the fields it changed to a record read inside the transaction. Saving a name can't undo an unsubscribe, or lift a ban made meanwhile.
 - **`users` records are public** (`ListRule ""`), and hiding `notify` only from the output isn't enough: anyone could still filter the list by it, directly or as `author.notify`. Mark the field **Hidden**, also on existing boards (`add()` skips fields that exist), and `Unhide` it in an `OnRecordEnrich("users")` hook for its owner. Sign-in, `auth-refresh` and the person's own update run that hook. `GET /api/lort/team/me` doesn't, so unhide it there too.
 - **PocketBase silently drops Hidden fields from a person's own update**, so the profile sends its switches as `emails`, a key that isn't a field (like `onBehalf`). An `OnRecordUpdateRequest("users")` hook checks that each is a boolean, re-reads the person in a transaction and changes only the kinds sent. Merging on the server also means a switch saved here can't undo an unsubscribe made on another device a moment ago.
 
@@ -588,4 +588,3 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 - Resend's real wording at its limit (3A's MV-24) is still unconfirmed. If the log ever shows one that `limit` or the daily rule misses, add it.
 - Showing the team who was told what; `notices` only drives the rules above.
 - The older bugs listed in 3A's "Left open".
-- Profile, after the commit security review: every users update, not only one with `emails`, applies what it changed to a record read inside the transaction, so saving a name can't lift a ban made meanwhile.
