@@ -194,6 +194,8 @@ test("on a phone the publish menu stays put while the post saves, and scrolls in
   expect(await publish.boundingBox()).toEqual(before)
 
   const menu = page.getByRole("dialog", { name: "Publish" })
+  // A click on a control that is still zooming in is retried, and the retry scrolls the page.
+  await menu.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
   await menu.getByRole("button", { name: /^Schedule…/ }).click()
   await expect(menu.getByRole("button", { name: /^Schedule for/ })).toBeAttached()
   const box = (await menu.boundingBox())!
