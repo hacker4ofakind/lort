@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/hacker4ofakind/lort/server/internal/config"
@@ -25,6 +26,13 @@ import (
 
 // Lane is the queue lane every email goes through.
 const Lane = "email"
+
+// lanes are all the lanes that turning email off or repairing it concerns.
+var lanes = []string{Lane, LaneNotify}
+
+// kindCheck marks a successful connection check in the queue's history. It isn't a mail.* kind,
+// because no email was sent.
+const kindCheck = "check"
 
 const (
 	providerResend = "resend"
@@ -53,9 +61,13 @@ type Status struct {
 	Username       string `json:"username"`
 	HasSecret      bool   `json:"hasSecret"`
 	Waiting        int    `json:"waiting"`
-	Paused         string `json:"paused"` // "" or "limit"
+	Paused         string `json:"paused"` // "", "limit" or "reserve"
 	FailedLastHour int    `json:"failedLastHour"`
 	Broken         bool   `json:"broken"` // an email failed for good and none has been sent since
+
+	Subscribers int        `json:"subscribers"` // who gets the changelog
+	ResumesAt   *time.Time `json:"resumesAt"`   // with "reserve": when notifications go on
+	Expired     int        `json:"expired"`     // notifications dropped in the last 7 days
 }
 
 // setup is a complete email configuration.
@@ -158,12 +170,35 @@ func (s *Service) Status() (Status, error) {
 	}
 	lane := s.q.Lane(Lane)
 	st.Waiting, st.FailedLastHour = lane.Waiting, lane.FailedLastHour
-	if lane.PauseReason == string(classLimit) {
+	switch {
+	case lane.PauseReason == string(classLimit):
 		st.Paused = lane.PauseReason
+	case lane.HoldReason != "" && lane.Waiting > 0:
+		st.Paused, st.ResumesAt = lane.HoldReason, &lane.HeldUntil
 	}
 	var err error
-	st.Broken, err = s.q.Broken(Lane)
-	return st, err
+	if st.Subscribers, err = s.Subscribers(s.app); err != nil {
+		return st, err
+	}
+	if st.Expired, err = s.expired(); err != nil {
+		return st, err
+	}
+	for _, lane := range lanes {
+		broken, err := s.q.Broken(lane)
+		if err != nil {
+			return st, err
+		}
+		// A post that reaches nobody is as broken as an email that fails.
+		st.Broken = st.Broken || broken
+	}
+	return st, nil
+}
+
+// expired counts the notifications of the last 7 days that waited too long to go out.
+func (s *Service) expired() (int, error) {
+	n, err := s.app.CountRecords("jobs", dbx.HashExp{"lane": Lane, "state": "failed", "lastError": jobs.Expired},
+		dbx.In("kind", kindShipped, kindChangelog, kindReply), dbx.NewExp("updated > {:since}", dbx.Params{"since": stamp(s.q.Now().Add(-7 * 24 * time.Hour))}))
+	return int(n), err
 }
 
 // cleanAddress returns address as a bare sender address, or errSender.
@@ -244,10 +279,10 @@ func (s *Service) Save(ctx context.Context, in Input) (Status, error) {
 		log.Printf("The mail server check failed: %v", err)
 		return Status{}, explain(err, next.resend())
 	}
-	if err := s.store(next, nil); err != nil {
+	if err := s.store(next, forgetDayLimit); err != nil {
 		return Status{}, err
 	}
-	s.recovered()
+	s.recovered(kindCheck)
 	return s.Status()
 }
 
@@ -282,14 +317,16 @@ func (s *Service) store(next setup, also func(tx core.App) error) error {
 }
 
 // recovered tells the queue that sending works now: it clears the pause and the warnings, and
-// runs waiting retries at once.
-func (s *Service) recovered() {
+// runs waiting retries at once. how is what showed it: kindCheck or kindTest.
+func (s *Service) recovered(how string) {
 	s.forget()
-	if err := s.q.Reset(Lane, true); err != nil {
-		log.Printf("Couldn't restart the waiting emails: %v", err)
-	}
-	if err := s.q.RecordDone(s.app, Lane, kindTest); err != nil {
-		log.Printf("Couldn't note that email works again: %v", err)
+	for lane, kind := range map[string]string{Lane: how, LaneNotify: kindCheck} {
+		if err := s.q.Reset(lane, true); err != nil {
+			log.Printf("Couldn't restart the waiting emails: %v", err)
+		}
+		if err := s.q.RecordDone(s.app, lane, kind); err != nil {
+			log.Printf("Couldn't note that email works again: %v", err)
+		}
 	}
 }
 
@@ -305,7 +342,19 @@ func (s *Service) TurnOff() error {
 	next := *s.current.Load()
 	next.on = false
 	err := s.store(next, func(tx core.App) error {
-		if _, err := s.q.CancelLane(tx, Lane); err != nil {
+		for _, lane := range lanes {
+			if _, err := s.q.CancelLane(tx, lane); err != nil {
+				return err
+			}
+		}
+		if err := forgetDayLimit(tx); err != nil {
+			return err
+		}
+		// What was waiting is dropped for good, not sent when email comes back.
+		if err := dropUnsent(tx); err != nil {
+			return err
+		}
+		if _, err := tx.NonconcurrentDB().Update("changelogs", dbx.Params{"completedRequests": "[]"}, nil).Execute(); err != nil {
 			return err
 		}
 		// Off before the commit: the settings reload after it, and a request in between would
@@ -318,7 +367,7 @@ func (s *Service) TurnOff() error {
 		return err
 	}
 	s.forget()
-	return s.q.Reset(Lane, false)
+	return errors.Join(s.q.Reset(Lane, false), s.q.Reset(LaneNotify, false))
 }
 
 // SeedFromEnv turns email on from .env, unless it was already set up or turned off once. It only

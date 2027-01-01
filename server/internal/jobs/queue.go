@@ -30,7 +30,9 @@ const (
 	// that is due when the pause ends, whatever its priority, so one job can't hold the lane.
 	repeatDelay = 5 * time.Second
 	maxError    = 500
-	expired     = "expired"
+
+	// Expired is the lastError of a job that waited past its expiry.
+	Expired = "expired"
 )
 
 // Job is what a handler gets. Attempts counts the failed tries so far.
@@ -338,7 +340,7 @@ func (q *Queue) Broken(name string) (bool, error) {
 	err := q.app.DB().NewQuery(`SELECT EXISTS (
 			SELECT 1 FROM jobs WHERE lane = {:lane} AND state = 'failed' AND lastError != {:expired} AND ownFault = FALSE
 			AND updated > COALESCE((SELECT MAX(updated) FROM jobs WHERE lane = {:lane} AND state = 'done' AND lastError = ''), ''))`).
-		Bind(dbx.Params{"lane": name, "expired": expired}).Row(&broken)
+		Bind(dbx.Params{"lane": name, "expired": Expired}).Row(&broken)
 	return broken, err
 }
 
@@ -447,7 +449,7 @@ func (q *Queue) paused(name string) bool {
 func (q *Queue) expire(name string) error {
 	n, err := exec(q.app, `UPDATE jobs SET state = 'failed', lastError = {:expired}, updated = {:now}
 		WHERE state = 'queued' AND lane = {:lane} AND expiresAt != '' AND expiresAt <= {:now}`,
-		dbx.Params{"expired": expired, "now": q.now(), "lane": name})
+		dbx.Params{"expired": Expired, "now": q.now(), "lane": name})
 	if n > 0 {
 		log.Printf("%d %s jobs expired before they could run.", n, name)
 	}

@@ -73,7 +73,7 @@ func (s *Service) Shipped(page int, viewer *core.Record, team bool) (Page, error
 // request is somewhere else now, someone else moved it and this move is refused instead of
 // silently undoing theirs. A move to the column the card is already in changes nothing.
 func (s *Service) MoveOnRoadmap(id string, from, to status.Status, actor *core.Record) (Change, error) {
-	return s.changeStatus(id, actor, func(r *core.Record) (status.Status, error) {
+	return s.changeStatus(id, actor, ByTeam, func(r *core.Record) (status.Status, error) {
 		current := status.Status(r.GetString("status"))
 		if !status.OnRoadmap(current) {
 			return "", ErrNotOnRoadmap

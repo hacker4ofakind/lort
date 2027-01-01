@@ -91,6 +91,7 @@ func (w *world) send(t *testing.T, kind string, p payload) testutil.Mail {
 }
 
 func TestTheNotifications(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	second := w.request(t, "Offline mode")
 	w.update(t, w.post, dbx.Params{"requests": `["` + w.req.Id + `","` + second.Id + `"]`})
@@ -162,6 +163,7 @@ func TestTheNotifications(t *testing.T) {
 }
 
 func TestPostMarkdown(t *testing.T) {
+	t.Parallel()
 	md := strings.Join([]string{
 		"## Big", "### Small", "A **bold** *soft* ~~gone~~ `code` [board](/feedback/x) [docs](https://docs.example) https://auto.example", "- one\n- two", "1. first",
 		"- [x] done\n- [ ] not", "> quoted", "---", "| a | b |\n|---|---|\n| 1 | 2 |",
@@ -199,6 +201,7 @@ func TestPostMarkdown(t *testing.T) {
 }
 
 func TestALongPostSendsItsExcerpt(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.update(t, w.post, dbx.Params{"body": strings.Repeat("word ", 20000), "excerpt": "The short of it"})
 	m := w.send(t, kindChangelog, payload{User: w.ben.Id, Post: w.post.Id})
@@ -208,6 +211,7 @@ func TestALongPostSendsItsExcerpt(t *testing.T) {
 }
 
 func TestTitlesAreHarmless(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.update(t, w.req, dbx.Params{"title": "<b>x</b>\r\nBcc: spam@example.com"})
 	w.update(t, w.comment, dbx.Params{"body": "<i>hi</i>\n**not bold**"})
@@ -224,6 +228,7 @@ func TestTitlesAreHarmless(t *testing.T) {
 
 // Anything can happen between queueing and sending.
 func TestNotificationsCheckAgain(t *testing.T) {
+	t.Parallel()
 	shipped := func(w *world) (string, payload) {
 		return kindShipped, payload{User: w.ben.Id, Requests: []string{w.req.Id}}
 	}
@@ -281,12 +286,14 @@ func TestNotificationsCheckAgain(t *testing.T) {
 }
 
 func TestTheAuthorStillHearsAboutAHiddenRequest(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.update(t, w.req, dbx.Params{"visible": false})
 	w.send(t, kindShipped, payload{User: w.ana.Id, Requests: []string{w.req.Id}})
 }
 
 func TestReopenedRequestsLeaveTheList(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	b, c := w.request(t, "Offline mode"), w.request(t, "Sync")
 	id := w.queue(t, kindShipped, payload{User: w.ben.Id, Requests: []string{w.req.Id, b.Id, c.Id}})
@@ -306,6 +313,7 @@ func TestReopenedRequestsLeaveTheList(t *testing.T) {
 
 // A changelog email still goes out as the plain post when none of its requests hold up.
 func TestAChangelogEmailLosesItsRequests(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.queue(t, kindChangelog, payload{User: w.ben.Id, Post: w.post.Id, Requests: []string{w.req.Id}})
 	w.update(t, w.post, dbx.Params{"requests": "[]"}) // detached
@@ -316,6 +324,7 @@ func TestAChangelogEmailLosesItsRequests(t *testing.T) {
 }
 
 func TestDeadAddressesDontRaiseTheAlarm(t *testing.T) {
+	t.Parallel()
 	for reply, tries := range map[string]int{"550 5.1.1 No such user": refusedTries, "450 4.2.2 Mailbox full": len(backoff) + 1} {
 		w := newWorld(t)
 		w.sink.SetReply(func(step, _ string) string {

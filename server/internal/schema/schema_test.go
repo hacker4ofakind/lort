@@ -139,3 +139,21 @@ func TestChangelogsAreSuperuserOnlyWithUniqueRealSlugs(t *testing.T) {
 		t.Error("a duplicate slug was saved")
 	}
 }
+
+// Boards from before notification emails have a visible notify field, which anyone could filter by.
+func TestNotifyIsHiddenOnExistingBoards(t *testing.T) {
+	app := testutil.NewApp(t)
+	c, _ := app.FindCollectionByNameOrId("users")
+	c.Fields.GetByName("notify").SetHidden(false)
+	c.RemoveIndex("idx_users_unsubscribeToken")
+	if err := app.Save(c); err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Ensure(app); err != nil {
+		t.Fatal(err)
+	}
+	c, _ = app.FindCollectionByNameOrId("users")
+	if !c.Fields.GetByName("notify").GetHidden() || c.GetIndex("idx_users_unsubscribeToken") == "" {
+		t.Error("an old board keeps its visible notify field, or has no token index")
+	}
+}

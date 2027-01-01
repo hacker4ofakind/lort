@@ -85,6 +85,8 @@ func (s *Service) registerJobs() {
 			return s.run(ctx, j, prepare)
 		}})
 	}
+	s.q.Handle(kindFanOut, s.inTransaction(s.fanOut))
+	s.q.Handle(kindCompleted, s.inTransaction(s.announce))
 }
 
 // QueueVerify queues the "confirm your email" email. It does nothing when email is off, the
@@ -246,11 +248,16 @@ func (s *Service) prepareInvite(_ jobs.Job, p payload) (mailTo, error) {
 // queue what a failure means for the rest of the lane.
 func (s *Service) run(ctx context.Context, j jobs.Job, prepare func(jobs.Job, payload) (mailTo, error)) error {
 	if !s.On() {
-		return jobs.Skip{Reason: "email is off"}
+		return errOffNow
 	}
 	var p payload
 	if err := json.Unmarshal(j.Payload, &p); err != nil {
 		return jobs.Limit{MaxAttempts: 1, Err: err}
+	}
+	if notification(j.Kind) {
+		if err := s.hold(); err != nil {
+			return err
+		}
 	}
 	m, err := prepare(j, p)
 	if err != nil {
@@ -331,7 +338,13 @@ func (s *Service) deliver(ctx context.Context, kind, job string, m mailTo) error
 	if err := s.waitTurn(ctx); err != nil {
 		return err
 	}
-	return s.smtp.send(ctx, cfg.server, cfg.from, m.to, msg, sendTimeout)
+	err = s.smtp.send(ctx, cfg.server, cfg.from, m.to, msg, sendTimeout)
+	if err != nil && classify(err) == classLimit {
+		if err := s.learnDayLimit(err); err != nil {
+			log.Printf("Couldn't note the provider's daily limit: %v", err)
+		}
+	}
+	return err
 }
 
 // waitTurn leaves a gap between emails: providers cap how many they take per second.
@@ -382,6 +395,15 @@ func (s *Service) SendTest(ctx context.Context, to string) error {
 		log.Printf("The test email failed: %v", err)
 		return explain(err, s.current.Load().resend())
 	}
-	s.recovered()
+	// Only a test past the known limit shows that the limit went up. One below it proves nothing,
+	// and forgetting then would spend what is kept for password resets.
+	if beyond, err := s.beyondDayLimit(); err != nil {
+		log.Printf("Couldn't check the provider's daily limit: %v", err)
+	} else if beyond {
+		if err := forgetDayLimit(s.app); err != nil {
+			log.Printf("Couldn't clear the provider's daily limit: %v", err)
+		}
+	}
+	s.recovered(kindTest)
 	return nil
 }

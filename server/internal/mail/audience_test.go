@@ -67,6 +67,7 @@ func sorted(rs ...*core.Record) []string {
 }
 
 func TestAnythingButFalseCountsAsOn(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := testutil.User(t, f.app, "a@example.com")
 	for _, c := range []struct {
@@ -95,6 +96,7 @@ func TestAnythingButFalseCountsAsOn(t *testing.T) {
 }
 
 func TestAudiences(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	public, private := testutil.Board(t, f.app, "Features", true, false), testutil.Board(t, f.app, "Inside", false, false)
 	ana, ben := testutil.User(t, f.app, "ana@example.com"), testutil.User(t, f.app, "ben@example.com")
@@ -132,6 +134,7 @@ func TestAudiences(t *testing.T) {
 }
 
 func TestEveryoneHasTheirOwnToken(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a, b := testutil.User(t, f.app, "a@example.com"), testutil.User(t, f.app, "b@example.com")
 	old, old2 := testutil.User(t, f.app, "old@example.com"), testutil.User(t, f.app, "old2@example.com")
@@ -159,6 +162,7 @@ func TestEveryoneHasTheirOwnToken(t *testing.T) {
 }
 
 func TestUnsubscribe(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := testutil.User(t, f.app, "a@example.com")
 	f.update(t, u, dbx.Params{"notify": `{"shipped":true,"other":"kept"}`})
@@ -192,6 +196,7 @@ func TestUnsubscribe(t *testing.T) {
 }
 
 func TestNoticeStates(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := testutil.User(t, f.app, "a@example.com")
 	const post, job = "post00000000001", "job000000000001"
@@ -236,6 +241,7 @@ func TestNoticeStates(t *testing.T) {
 			t.Errorf("job %q: %s, want %s", job, got, want)
 		}
 	}
+	setJob("")
 	if err := markSent(f.app, "anotherjob", aboutPost, []string{post}, f.now); err != nil || state() != "owed" {
 		t.Errorf("another job marked it: %s, %v", state(), err)
 	}
@@ -268,6 +274,7 @@ func TestNoticeStates(t *testing.T) {
 }
 
 func TestToldAboutARequest(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := testutil.User(t, f.app, "a@example.com")
 	r := testutil.Request(t, f.app, testutil.Board(t, f.app, "Features", true, false), u, "Dark mode", "completed", 0)
@@ -296,6 +303,7 @@ func TestToldAboutARequest(t *testing.T) {
 }
 
 func TestSwitchesRefuseAnythingButBooleans(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []any{nil, "x", true, map[string]any{"changelog": "false"}, map[string]any{"changelog": nil}, map[string]any{"all": false}, map[string]any{"x": true}} {
 		if got, err := Switches(bad); err == nil {
 			t.Errorf("%v = %v", bad, got)

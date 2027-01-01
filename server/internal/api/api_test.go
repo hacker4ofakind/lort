@@ -33,12 +33,14 @@ type fixture struct {
 func newFixture(t testing.TB) *fixture {
 	app := testutil.NewApp(t)
 	svc := requests.New(app)
-	hooks.Register(app, svc)
-	changelog.Bind(app)
 	cl := changelog.New(app)
+	cl.Requests = svc
+	changelog.Bind(app, cl)
 	siteCfg := site.NewCache(app)
 	q := jobs.New(app)
 	mailer := mail.NewService(app, q, "https://f.example", func() string { return "Driftnote" })
+	svc.Notifier, cl.Notifier = mailer, mailer
+	hooks.Register(app, svc, mailer)
 	mail.Bind(app, mailer)
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		api.Register(se, api.Deps{Svc: svc, Changelog: cl, Cfg: config.Config{URL: "https://f.example"}, Site: siteCfg, Mail: mailer})

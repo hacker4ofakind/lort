@@ -187,8 +187,8 @@ func TestScheduleUnscheduleUnpublish(t *testing.T) {
 	if _, err := s.Schedule(p.Id, later, admin); !errors.Is(err, changelog.ErrLive) {
 		t.Fatalf("schedule a live post err = %v", err)
 	}
-	tp, err = s.Unpublish(p.Id)
-	if err != nil || tp.State != "draft" || tp.PublishedAt == nil || tp.Slug != "dark-mode" {
-		t.Fatalf("Unpublish = %+v, %v", tp, err)
+	draft, err := s.Unpublish(p.Id)
+	if err != nil || draft.State != "draft" || draft.PublishedAt == nil || draft.Slug != "dark-mode" {
+		t.Fatalf("Unpublish = %+v, %v", draft, err)
 	}
 }

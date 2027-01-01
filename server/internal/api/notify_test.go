@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hacker4ofakind/lort/server/internal/testutil"
 )
@@ -131,5 +132,63 @@ func TestTeamMeShowsTheSwitches(t *testing.T) {
 	s, b := f.call(t, "GET", "/api/lort/team/me", testutil.Token(t, f.su), "")
 	if s != 200 || !strings.Contains(b, `"notify":`) || strings.Contains(b, "unsubscribeToken") {
 		t.Errorf("team/me = %d %s", s, b)
+	}
+}
+
+func TestTheAnswersSayHowManyPeopleHear(t *testing.T) {
+	f := newFixture(t)
+	f.emailOn(t)
+	su := testutil.Token(t, f.su)
+	check := func(method, url, auth, body string, status int, want string) {
+		t.Helper()
+		if s, b := f.call(t, method, url, auth, body); s != status || !strings.Contains(b, want) {
+			t.Errorf("%s %s = %d %s, want %s", method, url, s, b, want)
+		}
+	}
+	req := "/api/lort/requests/" + f.req.Id
+	check("POST", req+"/roadmap", su, `{"from":"reviewing","to":"completed"}`, 400, "")
+	check("POST", req+"/status", su, `{"action":"roadmap"}`, 200, `"people":0`)
+	check("POST", req+"/roadmap", su, `{"from":"planned","to":"completed"}`, 200, `"people":1`)
+	check("POST", req+"/undo", su, "", 200, `"people":0`)
+	if n := f.jobCount(t, "mail.shipped"); n != 0 {
+		t.Errorf("%d emails survived Undo", n)
+	}
+
+	_, b := f.call(t, "POST", "/api/lort/changelogs", su, "")
+	id := strings.Split(b, `"`)[3]
+	check("PATCH", "/api/collections/changelogs/records/"+id, su, `{"title":"News","completeAttached":true,"requests":["`+f.req.Id+`"]}`, 200, "")
+	post := "/api/lort/changelogs/" + id
+	check("GET", post+"/audience", "", "", 401, "")
+	check("GET", post+"/audience", testutil.Token(t, f.mara), "", 403, "")
+	check("GET", "/api/lort/changelogs/nope/audience", su, "", 404, "")
+	check("GET", post+"/audience", su, "", 200, `{"people":2,"rest":false,"emailedAt":null,"shipped":0,"shippedIfCompleted":0}`)
+	check("POST", post+"/publish", su, "", 200, `"completed":1,"people":2`)
+	f.queue.Now = func() time.Time { return time.Now().Add(2 * time.Minute) }
+	f.queue.RunDue() // the emails, then the fan-out, whose emails wait for the next run
+	check("POST", post+"/unpublish", su, "", 200, `"stopped":2`)
+}
+
+// Comments go through the record API, so this covers the hook and its transaction.
+func TestATeamReplyQueuesEmails(t *testing.T) {
+	f := newFixture(t)
+	sink := f.emailOn(t)
+	_, b := f.call(t, "GET", "/api/lort/team/me", testutil.Token(t, f.su), "")
+	_, tok, _ := strings.Cut(b, `"token":"`)
+	tok, _, _ = strings.Cut(tok, `"`)
+	say := func(auth, body string) {
+		t.Helper()
+		if s, b := f.call(t, "POST", "/api/collections/comments/records", auth, `{"request":"`+f.req.Id+`",`+body+`}`); s != 200 {
+			t.Fatal(s, b)
+		}
+	}
+	say(testutil.Token(t, f.mara), `"body":"Any news?"`)
+	say(tok, `"body":"A note","internal":true`)
+	if n := f.jobCount(t, "mail.reply"); n != 0 {
+		t.Errorf("queued %d", n)
+	}
+	say(tok, `"body":"Soon"`)
+	f.queue.RunDue()
+	if m := sink.Mails(); len(m) != 1 || m[0].To != "mara@example.com" || !strings.Contains(m[0].Text, "Soon") {
+		t.Errorf("mails = %+v", m)
 	}
 }

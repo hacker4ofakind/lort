@@ -27,7 +27,7 @@ type fixture struct {
 
 func newFixture(t testing.TB) *fixture {
 	app := testutil.NewApp(t)
-	changelog.Bind(app)
+	changelog.Bind(app, nil)
 	f := &fixture{app: app}
 	f.features = testutil.Board(t, app, "Features", true, false)
 	f.mara = testutil.User(t, app, "mara@example.com")

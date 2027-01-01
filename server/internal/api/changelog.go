@@ -20,6 +20,7 @@ func registerChangelog(g, team *router.RouterGroup[*core.RequestEvent], d Deps) 
 	team.POST("/changelogs", d.changelogCreate)
 	team.GET("/changelogs/failed", d.changelogFailed)
 	team.GET("/changelogs/{id}", d.changelogEditor)
+	team.GET("/changelogs/{id}/audience", d.changelogAudience)
 	team.POST("/changelogs/{id}/publish", d.changelogPublish)
 	team.POST("/changelogs/{id}/schedule", d.changelogSchedule)
 	team.POST("/changelogs/{id}/unschedule", d.changelogUnschedule)
@@ -89,6 +90,19 @@ func (d Deps) changelogEditor(e *core.RequestEvent) error {
 		return fail(e, err)
 	}
 	return e.JSON(http.StatusOK, p)
+}
+
+// changelogAudience says who would get an email if the post were published now.
+func (d Deps) changelogAudience(e *core.RequestEvent) error {
+	who, err := actor(e)
+	if err != nil {
+		return err
+	}
+	a, err := d.Mail.PostAudience(e.Request.PathValue("id"), who)
+	if err != nil {
+		return fail(e, err)
+	}
+	return e.JSON(http.StatusOK, a)
 }
 
 func (d Deps) changelogPublish(e *core.RequestEvent) error {

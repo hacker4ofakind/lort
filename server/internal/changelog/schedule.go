@@ -84,7 +84,7 @@ func (s *Service) publishDue(id string, now time.Time) {
 				return err
 			}
 		}
-		_, err = s.publish(tx, r, scheduler(tx, r))
+		_, _, err = s.publish(tx, r, scheduler(tx, r))
 		return err
 	})
 	switch {

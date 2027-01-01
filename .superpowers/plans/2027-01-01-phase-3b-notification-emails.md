@@ -330,7 +330,7 @@ func (s *Service) PostAudience(postID string) (Audience, error) // the /audience
 
 **Done when:** `go test ./...` passes.
 
-- [ ] Task 3 complete
+- [x] Task 3 complete
 
 ### Task 4: The reserve
 **Files:** `server/internal/mail/{reserve,send,settings,classify}.go`, `server/internal/schema/schema.go`
@@ -348,7 +348,7 @@ func (s *Service) PostAudience(postID string) (Audience, error) // the /audience
 
 **Done when:** `go test ./...` passes.
 
-- [ ] Task 4 complete
+- [x] Task 4 complete
 
 ### Task 5: The board
 **Files:** `web/app/(board)/unsubscribe/page.tsx`, the `components/board` files in the File Map, `web/lib/{api,auth,notify}.ts`

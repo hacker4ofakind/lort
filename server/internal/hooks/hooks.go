@@ -15,8 +15,13 @@ import (
 	"github.com/hacker4ofakind/lort/server/internal/team"
 )
 
-// Register binds every hook to app.
-func Register(app core.App, svc *requests.Service) {
+// Notifier hears about comments, inside the transaction that saves them.
+type Notifier interface {
+	Replied(tx core.App, comment, request, author *core.Record) error
+}
+
+// Register binds every hook to app. n may be nil: then nobody is told about replies.
+func Register(app core.App, svc *requests.Service, n Notifier) {
 	requests.BindStatusTime(app)
 	app.OnRecordCreateRequest("users").BindFunc(onUserCreate)
 	app.OnRecordUpdateRequest("users").BindFunc(onUserUpdate)
@@ -24,7 +29,9 @@ func Register(app core.App, svc *requests.Service) {
 		return onRequestCreate(e, svc)
 	})
 	app.OnRecordUpdateRequest("requests").BindFunc(onRequestUpdate)
-	app.OnRecordCreateRequest("comments").BindFunc(onCommentCreate)
+	app.OnRecordCreateRequest("comments").BindFunc(func(e *core.RecordRequestEvent) error {
+		return onCommentCreate(e, n)
+	})
 	app.OnRecordDeleteRequest("boards").BindFunc(onBoardDelete)
 	// Keep upvoteCount true when votes go away without ToggleVote, e.g. when a deleted
 	// account cascades into its votes. PocketBase's own delete handler runs after this one
@@ -222,7 +229,7 @@ func onRequestCreate(e *core.RecordRequestEvent, svc *requests.Service) error {
 	})
 }
 
-func onCommentCreate(e *core.RecordRequestEvent) error {
+func onCommentCreate(e *core.RecordRequestEvent, n Notifier) error {
 	if err := honeypot(e); err != nil {
 		return err
 	}
@@ -251,7 +258,15 @@ func onCommentCreate(e *core.RecordRequestEvent) error {
 		}
 	}
 	c.Set("author", author.Id)
-	return e.Next()
+	outer := e.App
+	defer func() { e.App = outer }()
+	return outer.RunInTransaction(func(tx core.App) error {
+		e.App = tx
+		if err := e.Next(); err != nil || n == nil {
+			return err
+		}
+		return n.Replied(tx, c, req, author)
+	})
 }
 
 func onBoardDelete(e *core.RecordRequestEvent) error {

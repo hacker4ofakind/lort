@@ -36,7 +36,7 @@ func (f *fixture) wantEmail(t *testing.T, lines string) {
 func TestEmailIsOffByDefault(t *testing.T) {
 	f := rerun(t, savedEnv, "")
 	f.wantEmail(t, "")
-	if out := f.prompt.out.String(); !strings.Contains(out, "Send emails? (confirming accounts, password resets)") || strings.Contains(out, "smtp") {
+	if out := f.prompt.out.String(); !strings.Contains(out, "Send emails? (confirming accounts, password resets, news about ideas)") || strings.Contains(out, "smtp") {
 		t.Errorf("transcript:\n%s", out)
 	}
 }

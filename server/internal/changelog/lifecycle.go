@@ -6,7 +6,6 @@ import (
 
 	"github.com/pocketbase/pocketbase/core"
 
-	"github.com/hacker4ofakind/lort/server/internal/requests"
 	"github.com/hacker4ofakind/lort/server/internal/schema"
 	"github.com/hacker4ofakind/lort/server/internal/status"
 )
@@ -23,11 +22,11 @@ func (s *Service) Publish(id string, actor *core.Record) (PublishResult, error) 
 		if r.GetString("state") == Published {
 			return ErrLive
 		}
-		n, err := s.publish(tx, r, actor)
+		completed, people, err := s.publish(tx, r, actor)
 		if err != nil {
 			return err
 		}
-		res = PublishResult{Post: teamPost(tx, r), Completed: n}
+		res = PublishResult{Post: teamPost(tx, r), Completed: len(completed), People: people}
 		return nil
 	})
 	return res, err
@@ -46,10 +45,11 @@ func readyToGo(r *core.Record) error {
 
 // publish is the shared part of Publish and the scheduled publish, inside tx: it sets the post
 // live, keeps the first publication date, drops images the body no longer uses and completes the
-// attached requests when asked. It returns how many requests it completed.
-func (s *Service) publish(tx core.App, r, actor *core.Record) (int, error) {
+// attached requests when asked. It returns the requests it completed and how many people will
+// get an email.
+func (s *Service) publish(tx core.App, r, actor *core.Record) (completed []string, people int, err error) {
 	if err := readyToGo(r); err != nil {
-		return 0, err
+		return nil, 0, err
 	}
 	r.Set("state", Published)
 	if r.GetDateTime("publishedAt").IsZero() {
@@ -68,22 +68,31 @@ func (s *Service) publish(tx core.App, r, actor *core.Record) (int, error) {
 	}
 	r.Set("images", keep)
 	if err := tx.Save(r); err != nil {
-		return 0, err
+		return nil, 0, err
 	}
-	if !r.GetBool("completeAttached") {
-		return 0, nil
+	if r.GetBool("completeAttached") {
+		if completed, err = s.completeAttached(tx, r, actor); err != nil {
+			return nil, 0, err
+		}
 	}
-	svc := requests.New(tx)
-	completed := 0
+	if s.Notifier != nil {
+		people, err = s.Notifier.Published(tx, r, completed)
+	}
+	return completed, people, err
+}
+
+func (s *Service) completeAttached(tx core.App, r, actor *core.Record) ([]string, error) {
+	svc := s.Requests.With(tx)
+	var completed []string
 	for _, rid := range r.GetStringSlice("requests") {
 		req, err := tx.FindRecordById(schema.Requests, rid)
 		if err != nil || req.GetString("mergedInto") != "" || status.Ship(status.Status(req.GetString("status"))) != nil {
 			continue
 		}
 		if _, err := svc.Ship(rid, actor); err != nil {
-			return 0, err
+			return nil, err
 		}
-		completed++
+		completed = append(completed, rid)
 	}
 	return completed, nil
 }
@@ -147,14 +156,19 @@ func (s *Service) Unschedule(id string) (TeamPost, error) {
 }
 
 // Unpublish takes a live post back to drafts. Its address and first publication date stay.
-func (s *Service) Unpublish(id string) (TeamPost, error) {
-	return s.change(id, func(tx core.App, r *core.Record) error {
+func (s *Service) Unpublish(id string) (UnpublishResult, error) {
+	var stopped int
+	p, err := s.change(id, func(tx core.App, r *core.Record) (err error) {
 		if r.GetString("state") != Published {
 			return ErrNotLive
 		}
 		r.Set("state", Draft)
-		return nil
+		if s.Notifier != nil {
+			stopped, err = s.Notifier.Unpublished(tx, r)
+		}
+		return err
 	})
+	return UnpublishResult{TeamPost: p, Stopped: stopped}, err
 }
 
 // change re-reads the post inside a transaction, lets apply change it and saves it, so a click
