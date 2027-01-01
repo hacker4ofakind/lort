@@ -116,6 +116,22 @@ func TestEmailSwitchesAreTheOwners(t *testing.T) {
 	}
 	f.app.OnRecordUpdateRequest("users").Unbind("meanwhile")
 
+	// Nor does saving the name alone undo a ban made while it waited.
+	f.app.OnRecordUpdateRequest("users").Bind(&hook.Handler[*core.RecordRequestEvent]{Id: "banned", Priority: -1, Func: func(e *core.RecordRequestEvent) error {
+		if _, err := e.App.DB().Update("users", dbx.Params{"banned": true}, dbx.HashExp{"id": f.mara.Id}).Execute(); err != nil {
+			return err
+		}
+		return e.Next()
+	}})
+	patch(`{"name":"Mara D"}`)
+	if u, _ := f.app.FindRecordById("users", f.mara.Id); !u.GetBool("banned") {
+		t.Error("saving the name lifted the ban")
+	}
+	f.app.OnRecordUpdateRequest("users").Unbind("banned")
+	if _, err := f.app.DB().Update("users", dbx.Params{"banned": false}, dbx.HashExp{"id": f.mara.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+
 	// Hidden fields sent directly are ignored.
 	before := f.mara.GetString("unsubscribeToken")
 	if s, _ := patch(`{"unsubscribeToken":"mine","notify":{"shipped":false}}`); s != 200 {

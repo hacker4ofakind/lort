@@ -588,3 +588,4 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 - Resend's real wording at its limit (3A's MV-24) is still unconfirmed. If the log ever shows one that `limit` or the daily rule misses, add it.
 - Showing the team who was told what; `notices` only drives the rules above.
 - The older bugs listed in 3A's "Left open".
+- Profile, after the commit security review: every users update, not only one with `emails`, applies what it changed to a record read inside the transaction, so saving a name can't lift a ban made meanwhile.

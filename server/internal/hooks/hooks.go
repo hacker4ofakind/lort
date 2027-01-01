@@ -105,11 +105,10 @@ func onUserUpdate(e *core.RecordRequestEvent) error {
 	if err != nil {
 		return err
 	}
-	if _, direct := info.Body["notify"]; direct && e.HasSuperuserAuth() {
-		return e.Next()
-	}
+	_, direct := info.Body["notify"]
+	direct = direct && e.HasSuperuserAuth()
 	var changes map[mail.Kind]bool
-	if raw, sent := info.Body["emails"]; sent {
+	if raw, sent := info.Body["emails"]; sent && !direct {
 		if changes, err = mail.Switches(raw); err != nil {
 			return e.BadRequestError(err.Error(), nil)
 		}
@@ -118,24 +117,24 @@ func onUserUpdate(e *core.RecordRequestEvent) error {
 	defer func() { e.App = outer }()
 	return outer.RunInTransaction(func(tx core.App) error {
 		e.App = tx
-		// e.Record was loaded before the write lock was ours, and a save writes every column. A
-		// request with switches can be a partial one, so put what it changes on the record as it is
-		// now, or it would put back a name or picture saved meanwhile.
-		if _, sent := info.Body["emails"]; sent {
-			fresh, err := tx.FindRecordById("users", e.Record.Id)
-			if err != nil {
+		// e.Record was loaded before the write lock was ours, and a save writes every column. Put
+		// what the request changes on the record as it is now, or it would put back what was saved
+		// meanwhile: a name, a picture, a ban.
+		fresh, err := tx.FindRecordById("users", e.Record.Id)
+		if err != nil {
+			return err
+		}
+		before := e.Record.Original()
+		for _, f := range fresh.Collection().Fields {
+			if v := e.Record.GetRaw(f.GetName()); !reflect.DeepEqual(v, before.GetRaw(f.GetName())) {
+				fresh.SetRaw(f.GetName(), v)
+			}
+		}
+		e.Record = fresh
+		if !direct {
+			if err := mail.ApplySwitches(tx, e.Record, changes); err != nil {
 				return err
 			}
-			before := e.Record.Original()
-			for _, f := range fresh.Collection().Fields {
-				if v := e.Record.GetRaw(f.GetName()); !reflect.DeepEqual(v, before.GetRaw(f.GetName())) {
-					fresh.SetRaw(f.GetName(), v)
-				}
-			}
-			e.Record = fresh
-		}
-		if err := mail.ApplySwitches(tx, e.Record, changes); err != nil {
-			return err
 		}
 		return e.Next()
 	})
