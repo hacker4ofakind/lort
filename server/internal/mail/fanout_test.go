@@ -504,6 +504,18 @@ func TestAScheduledPostSendsToo(t *testing.T) {
 	}
 }
 
+// The board shows no thread under an internal note, so there is nothing to link to.
+func TestAReplyUnderAnInternalNoteIsNotEmailed(t *testing.T) {
+	t.Parallel()
+	s := newStage(t)
+	r := s.request("Dark mode")
+	note := create(t, s.app, "comments", map[string]any{"request": r.Id, "author": s.luk.Id, "body": "Hm", "internal": true})
+	c := create(t, s.app, "comments", map[string]any{"request": r.Id, "author": s.luk.Id, "body": "Hi", "parent": note.Id})
+	s.must(s.s.Replied(s.app, c, r, s.reload(t, s.luk)))
+	s.after(time.Second)
+	s.expect("nothing")
+}
+
 func TestReplies(t *testing.T) {
 	t.Parallel()
 	s := newStage(t)

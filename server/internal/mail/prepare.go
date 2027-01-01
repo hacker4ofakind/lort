@@ -160,6 +160,15 @@ func (s *Service) prepareReply(_ jobs.Job, p payload) (mailTo, error) {
 	if c == nil || c.GetBool("internal") {
 		return m, errReplyGone
 	}
+	if id := c.GetString("parent"); id != "" {
+		parent, err := lookUp(s.app, "comments", id)
+		if err != nil {
+			return m, err
+		}
+		if parent == nil || parent.GetBool("internal") { // the board leaves out the whole thread
+			return m, errReplyGone
+		}
+	}
 	r, err := lookUp(s.app, "requests", c.GetString("request"))
 	if err != nil {
 		return m, err

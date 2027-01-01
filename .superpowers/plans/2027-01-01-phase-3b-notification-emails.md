@@ -588,3 +588,10 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 - Resend's real wording at its limit (3A's MV-24) is still unconfirmed. If the log ever shows one that `limit` or the daily rule misses, add it.
 - Showing the team who was told what; `notices` only drives the rules above.
 - The older bugs listed in 3A's "Left open".
+
+## Differences after review rounds
+
+**Extra review, asked for after the ban fix**
+- Replies: a reply whose parent comment is gone or internal isn't emailed, since the board leaves that thread out.
+- Not changed: an unpublish leaves the fan-out's `mail.shipped` jobs waiting, as planned. A send that was on the wire keeps its old retry schedule. A job priority of `math.MaxInt32` or more, which nothing uses, would never be claimed.
+- Not changed: an unsubscribe can still be overwritten by a server-side save of the same user that loaded the record a moment before (confirming an address, joining the team). Profile updates, unbans included, are covered by the round fixes.
