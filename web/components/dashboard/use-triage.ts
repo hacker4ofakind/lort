@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { undoToast } from "@/components/lort/undo-toast"
 import { setStatus, undoComplete, type StatusChange } from "@/lib/api"
 import { errorMessage } from "@/lib/errors"
+import { people } from "@/lib/notify"
 import { pbAdmin } from "@/lib/pocketbase"
 import { keys } from "@/lib/query"
 import { STATUS_META, type TriageActionId } from "@/lib/status"
@@ -31,12 +32,13 @@ export interface CompletionToastOptions {
 }
 
 /**
- * The 60-second Undo toast for a completion, from the triage bar and from a drop on the roadmap.
- * The shipped emails (Phase 3B) will wait out the same window; their count joins the message here, once.
+ * The 60-second Undo toast for a completion, from the triage bar and from a drop on the roadmap. It
+ * says how many people will get an email, which waits out the same window.
  */
 export function completionToast({ title, change, onUndo, id }: CompletionToastOptions) {
   if (change.to !== "completed") return
-  undoToast({ message: title ? `Marked “${title}” as completed` : "Marked as completed", seconds: UNDO_SECONDS, onUndo, id })
+  const told = change.people > 0 ? ` · ${people(change.people)} will be notified` : ""
+  undoToast({ message: `${title ? `Marked “${title}” as completed` : "Marked as completed"}${told}`, seconds: UNDO_SECONDS, onUndo, id })
 }
 
 /** Applies status actions from the triage bar and the status chip, with the spec's toasts. */

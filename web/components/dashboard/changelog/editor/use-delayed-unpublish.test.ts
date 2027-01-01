@@ -1,10 +1,10 @@
 import { act, renderHook } from "@testing-library/react"
 import { ClientResponseError } from "pocketbase"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { TeamPost } from "@/lib/api"
+import type { UnpublishResult } from "@/lib/api"
 import { useDelayedUnpublish } from "@/components/dashboard/changelog/editor/use-delayed-unpublish"
 
-const unpublishPost = vi.fn<() => Promise<TeamPost>>()
+const unpublishPost = vi.fn<() => Promise<UnpublishResult>>()
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { dismiss: vi.fn() }))
 let onUndo: (() => void) | undefined
 
@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock)
   for (const f of [unpublishPost, toast, toast.dismiss, autosave.pause, autosave.resume, autosave.discard, handlers.onDone, handlers.onRestore, fetchMock])
     f.mockClear()
-  unpublishPost.mockReset().mockResolvedValue({ id: "p1", state: "draft" } as TeamPost)
+  unpublishPost.mockReset().mockResolvedValue({ id: "p1", state: "draft", stopped: 0 } as UnpublishResult)
   onUndo = undefined
 })
 afterEach(() => {
@@ -51,6 +51,23 @@ describe("useDelayedUnpublish", () => {
     expect(autosave.resume).toHaveBeenCalled()
     expect(handlers.onDone).toHaveBeenCalled()
     expect(result.current.pending).toBe(false)
+  })
+
+  it("says how many emails it stopped, if any", async () => {
+    for (const [stopped, message] of [
+      [0, null],
+      [1, "Stopped 1 email that hadn't gone out yet."],
+      [300, "Stopped 300 emails that hadn't gone out yet."],
+    ] as const) {
+      toast.mockClear()
+      unpublishPost.mockResolvedValue({ id: "p1", state: "draft", stopped } as UnpublishResult)
+      const { result, unmount } = setup()
+      act(() => result.current.unpublish())
+      await tick(10_000)
+      if (message) expect(toast).toHaveBeenCalledWith(message)
+      else expect(toast).not.toHaveBeenCalled()
+      unmount()
+    }
   })
 
   it("Undo at 5 s sends nothing, drops the paused edits and goes back to read-only", async () => {

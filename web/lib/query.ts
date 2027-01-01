@@ -28,6 +28,7 @@ export const keys = {
   post: (slug: string) => ["changelog", "post", slug] as const,
   teamPosts: (params: Record<string, string>) => ["changelogs", params] as const,
   editorPost: (id: string) => ["changelogs", "post", id] as const,
+  audience: (id: string) => ["audience", id] as const,
   failedPosts: ["changelogs", "failed"] as const,
 }
 

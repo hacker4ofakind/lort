@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { render, screen } from "@testing-library/react"
+import { cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -21,6 +21,8 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/changelog",
   useSearchParams: () => search,
 }))
+const config = vi.hoisted(() => ({ email: false }))
+vi.mock("@/app/providers", () => ({ useConfig: () => ({ features: config }) }))
 vi.mock("@/lib/api", async (orig) => ({
   ...(await orig<typeof import("@/lib/api")>()),
   teamPosts: (_c: unknown, params: Record<string, string>) => teamPosts(params),
@@ -104,6 +106,11 @@ describe("PostsPage", () => {
     renderPage()
     expect(await screen.findByText("No posts yet")).toBeInTheDocument()
     expect(screen.getByText("Write one when something ships. People love hearing what changed.")).toBeInTheDocument()
+    cleanup()
+    config.email = true
+    renderPage()
+    expect(await screen.findByText("Verified users get an email when you publish.")).toBeInTheDocument()
+    config.email = false
   })
 
   it("makes one post on a double click and opens it", async () => {

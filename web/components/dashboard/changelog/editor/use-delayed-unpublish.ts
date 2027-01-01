@@ -56,6 +56,7 @@ export function useDelayedUnpublish(post: { id: string; title: string }, autosav
       autosave.resume()
       setPending(false)
       handlers.onDone(tp)
+      if (tp.stopped > 0) toast(`Stopped ${tp.stopped === 1 ? "1 email" : `${tp.stopped} emails`} that hadn't gone out yet.`)
     } catch (err) {
       if (err instanceof ClientResponseError && err.status === 409) {
         // Someone else unpublished it meanwhile: that's what was asked for.

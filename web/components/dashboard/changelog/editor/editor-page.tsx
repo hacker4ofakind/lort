@@ -15,7 +15,7 @@ import { CoverField } from "@/components/dashboard/changelog/editor/cover-field"
 import { EditorSkeleton } from "@/components/dashboard/changelog/editor/editor-skeleton"
 import { LabelsField } from "@/components/dashboard/changelog/editor/labels-field"
 import { PostActions } from "@/components/dashboard/changelog/editor/post-actions"
-import { PublishMenu } from "@/components/dashboard/changelog/editor/publish-menu"
+import { publishedMessage, PublishMenu } from "@/components/dashboard/changelog/editor/publish-menu"
 import { SlugField } from "@/components/dashboard/changelog/editor/slug-field"
 import { CONFLICT, SIGNED_OUT, useAutosave, type Autosave } from "@/components/dashboard/changelog/editor/use-autosave"
 import { useDelayedUnpublish } from "@/components/dashboard/changelog/editor/use-delayed-unpublish"
@@ -27,10 +27,12 @@ import { Textarea } from "@/components/ui/textarea"
 import {
   deletePost,
   editorPost,
+  postAudience,
   publishPost,
   schedulePost,
   unschedulePost,
   type EditorPost,
+  type EmailStatus,
   type TeamPost,
 } from "@/lib/api"
 import { errorMessage, isNotFound } from "@/lib/errors"
@@ -308,6 +310,15 @@ function Editor({ post }: { post: EditorPost }) {
           </>
         ) : (
           <PublishMenu
+            postId={id}
+            loadAudience={
+              config.features.email
+                ? async () => {
+                    await autosave.flush() // a request attached a moment ago counts too
+                    return postAudience(pbAdmin, id)
+                  }
+                : undefined
+            }
             slug={server.slug || "…"}
             state={server.state === "scheduled" ? "scheduled" : "draft"}
             publishAt={server.publishAt}
@@ -322,13 +333,10 @@ function Editor({ post }: { post: EditorPost }) {
               void act(async () => {
                 const res = await publishPost(pbAdmin, id)
                 applyTeam(res.post)
-                const n = res.completed
-                if (n > 0) void refreshRequests()
-                toast(
-                  n > 0
-                    ? `Published, and ${n === 1 ? "1 request" : `${n} requests`} marked as completed.`
-                    : "Published. It's live on the changelog."
-                )
+                if (res.completed > 0) void refreshRequests()
+                // The dashboard's email banner keeps this up to date.
+                const held = !!qc.getQueryData<EmailStatus>(keys.email)?.paused
+                toast(publishedMessage(res, held))
               })
             }
             onSchedule={(at) =>

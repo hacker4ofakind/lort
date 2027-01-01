@@ -2,6 +2,7 @@
 // board user (and an admin's linked profile), pbAdmin for team endpoints.
 import type { Client } from "@/lib/pocketbase"
 import type { Ref } from "@/lib/config"
+import type { NotifyKind, UnsubscribeKind } from "@/lib/notify"
 import type { Status, TriageActionId } from "@/lib/status"
 
 export type { Ref }
@@ -72,6 +73,7 @@ export interface StatusChange {
   from: Status
   to: Status
   roadmap: "added" | "removed" | ""
+  people: number // how many get an email that it shipped
 }
 
 /** The statuses the roadmap shows, in column order. */
@@ -130,9 +132,12 @@ export interface EmailStatus {
   username: string
   hasSecret: boolean
   waiting: number
-  paused: "" | "limit"
+  paused: "" | "limit" | "reserve"
   failedLastHour: number
   broken: boolean // an email failed for good and none has gone out since
+  subscribers: number // who gets the changelog by email
+  resumesAt: string | null // with "reserve": when notifications go on
+  expired: number // notifications that waited too long and were dropped, in the last 7 days
 }
 
 /** An empty secret keeps the saved one while the server and username stay the same. */
@@ -242,6 +247,16 @@ export function turnOffEmail(c: Client): Promise<void> {
   return c.send("/api/lort/email", { method: "DELETE" })
 }
 
+/** Switches emails off by an emailed link. Needs no sign-in. */
+export function unsubscribe(c: Client, token: string, kind: UnsubscribeKind): Promise<void> {
+  return c.send("/api/lort/unsubscribe", { method: "POST", query: { token, kind } })
+}
+
+/** Turns one kind of email on or off for the signed-in person. The SDK updates the saved session. */
+export async function setEmailSwitch(c: Client, userId: string, kind: NotifyKind, on: boolean): Promise<void> {
+  await c.collection("users").update(userId, { emails: { [kind]: on } })
+}
+
 export function userSummary(c: Client, id: string): Promise<UserSummary> {
   return c.send(`/api/lort/users/${id}`, {})
 }
@@ -315,6 +330,20 @@ export interface EditorPost extends TeamPost {
 export interface PublishResult {
   post: TeamPost
   completed: number
+  people: number // everyone who gets an email, counted once
+}
+
+export interface UnpublishResult extends TeamPost {
+  stopped: number // emails that hadn't gone out and now won't
+}
+
+/** Who would get an email if the post were published now. */
+export interface PostAudience {
+  people: number
+  rest: boolean // only the ones left over from an earlier round are still due
+  emailedAt: string | null
+  shipped: number // more people who only hear what shipped
+  shippedIfCompleted: number
 }
 
 export interface FailedPost {
@@ -370,6 +399,10 @@ export function editorPost(c: Client, id: string): Promise<EditorPost> {
   return c.send(`/api/lort/changelogs/${id}`, {})
 }
 
+export function postAudience(c: Client, id: string): Promise<PostAudience> {
+  return c.send(`/api/lort/changelogs/${id}/audience`, {})
+}
+
 export function publishPost(c: Client, id: string): Promise<PublishResult> {
   return c.send(`/api/lort/changelogs/${id}/publish`, { method: "POST" })
 }
@@ -382,7 +415,7 @@ export function unschedulePost(c: Client, id: string): Promise<TeamPost> {
   return c.send(`/api/lort/changelogs/${id}/unschedule`, { method: "POST" })
 }
 
-export function unpublishPost(c: Client, id: string): Promise<TeamPost> {
+export function unpublishPost(c: Client, id: string): Promise<UnpublishResult> {
   return c.send(`/api/lort/changelogs/${id}/unpublish`, { method: "POST" })
 }
 

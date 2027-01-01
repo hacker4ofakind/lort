@@ -367,7 +367,7 @@ func (s *Service) PostAudience(postID string) (Audience, error) // the /audience
 
 **Done when:** `pnpm typecheck && pnpm lint && pnpm test` pass.
 
-- [ ] Task 5 complete
+- [x] Task 5 complete
 
 ### Task 6: The dashboard
 **Files:** the `components/dashboard` files in the File Map, `web/lib/{api,query}.ts`, `server/internal/setup/emailstep.go` (+ test)
@@ -385,7 +385,7 @@ func (s *Service) PostAudience(postID string) (Audience, error) // the /audience
 
 **Done when:** `pnpm typecheck && pnpm lint && pnpm test` and `go test ./internal/setup` pass.
 
-- [ ] Task 6 complete
+- [x] Task 6 complete
 
 ### Task 7: End to end, designs and docs
 **Files:** `web/e2e/*`, `design/canvas/*`, `README.md`

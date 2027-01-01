@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useId, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useConfig } from "@/app/providers"
@@ -10,20 +10,20 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
+import { setEmailSwitch } from "@/lib/api"
 import { refreshUser, useUser, type User } from "@/lib/auth"
 import { errorMessage } from "@/lib/errors"
+import { isOn, NOTIFY_KINDS, type NotifyKind } from "@/lib/notify"
 import { pb } from "@/lib/pocketbase"
 
-/**
- * Name, avatar and sign out, and a way to confirm the email address. The notification switches (It
- * shipped, Changelog, Replies from the team) join in Phase 3B and only when email is on.
- */
+/** Name, avatar and sign out. When email is on, also which emails to get and a way to confirm the address. */
 export function ProfileDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const user = useUser()
   if (!user) return null
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[420px]">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[420px]">
         <DialogHeader>
           <DialogTitle>Your profile</DialogTitle>
           <DialogDescription>This is how you appear next to your ideas and comments.</DialogDescription>
@@ -90,7 +90,7 @@ function ProfileForm({ user, onDone }: { user: User; onDone: () => void }) {
         <Input id="profile-name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
         <FieldError>{error}</FieldError>
       </Field>
-      {features.email && <ConfirmEmailRow user={user} />}
+      {features.email && <Emails user={user} />}
       <div className="flex items-center gap-2">
         <Button
           type="button"
@@ -112,12 +112,17 @@ function ProfileForm({ user, onDone }: { user: User; onDone: () => void }) {
   )
 }
 
-/** Shown while the address isn't confirmed, going by a fresh record: it may have been confirmed on another device. */
-function ConfirmEmailRow({ user }: { user: User }) {
+/**
+ * The email switches, each saved when it's flipped, and a row while the address isn't confirmed. The
+ * saved record is fetched again first: another device may have confirmed the address or unsubscribed.
+ */
+function Emails({ user }: { user: User }) {
+  const title = useId()
   const [checked, setChecked] = useState(false)
-  const unconfirmed = !user.verified
+  // What was flipped here wins over the record, which a refresh that began earlier can still overwrite.
+  const [flipped, setFlipped] = useState<Partial<Record<NotifyKind, boolean>>>({})
+  const [saving, setSaving] = useState<Partial<Record<NotifyKind, boolean>>>({})
   useEffect(() => {
-    if (!unconfirmed) return
     let gone = false
     void refreshUser().then((ok) => {
       if (!gone && ok) setChecked(true)
@@ -125,14 +130,56 @@ function ConfirmEmailRow({ user }: { user: User }) {
     return () => {
       gone = true
     }
-  }, [unconfirmed])
-  if (!checked || !unconfirmed) return null
+  }, [])
+
+  const flip = async (kind: NotifyKind, on: boolean) => {
+    setFlipped((f) => ({ ...f, [kind]: on }))
+    setSaving((s) => ({ ...s, [kind]: true }))
+    try {
+      await setEmailSwitch(pb, user.id, kind, on)
+      toast("Saved.")
+    } catch (err) {
+      setFlipped((f) => ({ ...f, [kind]: !on }))
+      toast(errorMessage(err))
+    } finally {
+      setSaving((s) => ({ ...s, [kind]: false }))
+    }
+  }
+
   return (
-    <div className="flex flex-col gap-2.5 rounded-md bg-surface-2 px-4 py-3">
-      <p className="text-label font-normal break-words">
-        <b className="font-semibold">{user.email}</b> isn&apos;t confirmed yet
-      </p>
-      <ResendVerification email={user.email} label="Send the email" size="sm" className="self-start" />
-    </div>
+    <section aria-labelledby={title} className="flex flex-col gap-3.5 border-t pt-[18px]">
+      <h3 id={title} className="text-label font-semibold">
+        Emails
+      </h3>
+      {NOTIFY_KINDS.map(({ kind, label, description }) => (
+        <div key={kind} className="flex items-center gap-4">
+          <div className="min-w-0 flex-1">
+            <label htmlFor={`${title}-${kind}`} className="block text-label">
+              {label}
+            </label>
+            <span id={`${title}-${kind}-about`} className="mt-0.5 block text-caption font-normal text-muted-foreground">
+              {description}
+            </span>
+          </div>
+          <Switch
+            id={`${title}-${kind}`}
+            aria-describedby={`${title}-${kind}-about`}
+            checked={flipped[kind] ?? isOn(user.notify, kind)}
+            // Not disabled while it saves: that would take the keyboard focus away.
+            readOnly={!!saving[kind]}
+            aria-busy={!!saving[kind]}
+            onCheckedChange={(on) => void flip(kind, on)}
+          />
+        </div>
+      ))}
+      {checked && !user.verified && (
+        <div className="flex flex-col gap-2.5 rounded-md bg-surface-2 px-4 py-3">
+          <p className="text-label font-normal break-words">
+            <b className="font-semibold">{user.email}</b> isn&apos;t confirmed yet. You&apos;ll get these once it is.
+          </p>
+          <ResendVerification email={user.email} label="Send the email" size="sm" className="self-start" />
+        </div>
+      )}
+    </section>
   )
 }

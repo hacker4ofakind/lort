@@ -113,7 +113,9 @@ export function AuthForm({ onSignedIn, onSigningUp, initialMode = "signup", head
         <StepTitle focus={forgot === "back"}>{heading ?? (signup ? `Join the ${config.appName} board` : "Welcome back")}</StepTitle>
         <p className="mt-2 text-body text-ink-2">
           {signup
-            ? "Suggest ideas and stick dots on the ones you want."
+            ? config.features.email
+              ? `Suggest ideas, stick dots on the ones you want and hear when ${config.appName} adds them.`
+              : "Suggest ideas and stick dots on the ones you want."
             : "Sign in to suggest ideas and vote."}
         </p>
       </div>

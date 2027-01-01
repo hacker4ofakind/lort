@@ -48,8 +48,11 @@ export function PublicRequest({ id }: { id: string }) {
             <EmptyTitle>{gone ? "That idea isn't here" : "This page didn't load"}</EmptyTitle>
             <EmptyDescription>
               {gone ? "It may have been removed, or it's waiting for the team to approve it." : "Check your connection, then try again."}
+              {/* People open emailed links signed out, and their own hidden idea is a 404 then. */}
+              {gone && !user && " If it's yours, sign in to see it."}
             </EmptyDescription>
           </EmptyHeader>
+          {gone && !user && <Button onClick={() => requireUser(() => void q.refetch())}>Sign in</Button>}
           {!gone && (
             <Button variant="secondary" onClick={() => q.refetch()}>
               Try again

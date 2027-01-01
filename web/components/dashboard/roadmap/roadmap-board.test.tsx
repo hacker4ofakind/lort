@@ -165,11 +165,11 @@ describe("RoadmapBoard", () => {
     await screen.findByText("Dark mode")
 
     await moveVia("Dark mode", "In progress")
-    await act(async () => a.resolve({ from: "planned", to: "progress", roadmap: "" }))
+    await act(async () => a.resolve({ from: "planned", to: "progress", roadmap: "", people: 0 }))
     await waitFor(() => expect(roadmap).toHaveBeenCalledTimes(2))
 
     await moveVia("Calendar view", "Completed")
-    await act(async () => b.resolve({ from: "planned", to: "completed", roadmap: "" }))
+    await act(async () => b.resolve({ from: "planned", to: "completed", roadmap: "", people: 0 }))
     // The old answer, from before move B, lands now.
     await act(async () => first.resolve(afterA))
     expect(titlesIn("Completed")).toContain("Calendar view")
@@ -194,7 +194,7 @@ describe("RoadmapBoard", () => {
   })
 
   it("moves into Completed with an Undo toast named after the card", async () => {
-    move.mockResolvedValue({ from: "planned", to: "completed", roadmap: "" })
+    move.mockResolvedValue({ from: "planned", to: "completed", roadmap: "", people: 0 })
     const { undoToast } = await import("@/components/lort/undo-toast")
     renderBoard()
     await screen.findByText("Dark mode")

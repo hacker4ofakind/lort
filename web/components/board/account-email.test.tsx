@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { ClientResponseError } from "pocketbase"
+import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AccountMenu } from "@/components/board/account-menu"
 import { AuthGateProvider } from "@/components/board/auth-gate"
@@ -15,6 +16,7 @@ import { fakeToken, person, signIn } from "@/test/session"
 
 const { config, vote } = vi.hoisted(() => ({ config: { email: true }, vote: vi.fn() }))
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }))
+vi.mock("sonner", () => ({ toast: vi.fn() }))
 vi.mock("@/app/providers", () => ({
   useConfig: () => ({ ...DEFAULT_CONFIG, appName: "Driftnote", features: { ...DEFAULT_CONFIG.features, email: config.email } }),
 }))
@@ -28,12 +30,16 @@ vi.mock("@/lib/api", async (orig) => ({
 let verified = false
 let sent: string[] = []
 let failWith: number | null = null
+let notify: Record<string, boolean> = {}
+let patches: unknown[] = []
 
 beforeEach(() => {
   config.email = true
   verified = false
   sent = []
   failWith = null
+  notify = {}
+  patches = []
   vote.mockReset().mockResolvedValue({ voted: true, votes: 1 })
   pb.authStore.clear()
   let current = person()
@@ -44,8 +50,13 @@ beforeEach(() => {
       current = person({ email: body.email })
       return current
     }
+    if (path.includes("/users/records/")) {
+      patches.push(body)
+      notify = { ...notify, ...(body as { emails?: Record<string, boolean> }).emails }
+      return { ...current, verified, notify }
+    }
     if (path.endsWith("/auth-with-password")) current = person({ email: body.identity })
-    if (path.endsWith("/auth-with-password") || path.endsWith("/auth-refresh")) return { token: fakeToken(), record: { ...current, verified } }
+    if (path.endsWith("/auth-with-password") || path.endsWith("/auth-refresh")) return { token: fakeToken(), record: { ...current, verified, notify } }
     if (path.endsWith("/request-verification")) sent.push(`verify ${body.email}`)
     if (path.endsWith("/request-password-reset")) sent.push(`reset ${body.email}`)
     return true
@@ -247,5 +258,57 @@ describe("Your profile", () => {
     profile()
     await screen.findByRole("dialog")
     expect(screen.queryByRole("button", { name: "Send the email" })).toBeNull()
+    expect(screen.queryByRole("switch")).toBeNull()
+  })
+
+  it("shows what was switched off elsewhere, and saves each switch by itself", async () => {
+    signIn()
+    verified = true
+    notify = { replies: false } // from an emailed link on another device
+    profile()
+    const toggle = (name: string) => screen.getByRole("switch", { name })
+    await waitFor(() => expect(toggle("Replies from the team")).not.toBeChecked())
+    expect(toggle("It shipped")).toBeChecked()
+    expect(toggle("Changelog")).toBeChecked()
+
+    await userEvent.type(screen.getByLabelText("Name"), " B")
+    await userEvent.click(toggle("Changelog"))
+    expect(toggle("Changelog")).not.toBeChecked()
+    await waitFor(() => expect(patches).toEqual([{ emails: { changelog: false } }]))
+    expect(screen.getByLabelText("Name")).toHaveValue("Mara B")
+
+    await waitFor(() => expect(toggle("It shipped")).toHaveAttribute("aria-busy", "false"))
+    failWith = 500
+    await userEvent.click(toggle("It shipped"))
+    await waitFor(() => expect(toggle("It shipped")).toBeChecked())
+    expect(toast).toHaveBeenLastCalledWith("Something went wrong on our end. Try again in a moment.")
+
+    failWith = null
+    await userEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(patches).toHaveLength(2))
+    expect(patches[1]).toEqual({ name: "Mara B" })
+  })
+
+  it("can't flip a switch again while it saves", async () => {
+    signIn()
+    profile()
+    const real = vi.mocked(pb.send).getMockImplementation()!
+    let finish = () => {}
+    vi.mocked(pb.send).mockImplementation(async (path, options) => {
+      if (path.includes("/users/records/")) await new Promise<void>((r) => (finish = r))
+      return real(path, options)
+    })
+    const s = screen.getByRole("switch", { name: "Changelog" })
+    await userEvent.click(s)
+    await userEvent.click(s)
+    expect(s).not.toBeChecked()
+    finish()
+    await waitFor(() => expect(patches).toEqual([{ emails: { changelog: false } }]))
+  })
+
+  it("says the emails wait for the address to be confirmed", async () => {
+    signIn()
+    profile()
+    expect(await screen.findByText(/isn't confirmed yet\. You'll get these once it is\./)).toBeInTheDocument()
   })
 })

@@ -184,6 +184,7 @@ export interface SunkMail {
   text: string
   html: string
   links: string[]
+  headers: Record<string, string> // lower-case names
 }
 
 /** Turns email on (through the sink) or off, straight through the API. */
@@ -224,6 +225,42 @@ export async function mailFor(request: APIRequestContext, to: string, subject?: 
     expect(mails.length).toBeGreaterThan(0)
   }).toPass({ timeout: 15_000 })
   return mails[mails.length - 1]
+}
+
+/** Everything that arrived for this address so far. */
+export async function mailsFor(request: APIRequestContext, to: string): Promise<SunkMail[]> {
+  return (await request.get(`${SINK}/messages?to=${encodeURIComponent(to)}`)).json()
+}
+
+/**
+ * Runs every waiting job now instead of after its minute, and waits until none is left: the emails
+ * that are due, and for a changelog post first the job that works out who gets them.
+ */
+export async function runJobs(request: APIRequestContext) {
+  const headers = { Authorization: await adminToken(request) }
+  await expect(async () => {
+    const res = await request.get(`${API}/api/collections/jobs/records?perPage=200&filter=${encodeURIComponent("state = 'queued' || state = 'running'")}`, { headers })
+    const { items } = (await res.json()) as { items: { id: string; runAt: string; state: string }[] }
+    const now = new Date().toISOString().replace("T", " ")
+    for (const j of items.filter((j) => j.state === "queued" && j.runAt > now))
+      await request.patch(`${API}/api/collections/jobs/records/${j.id}`, { headers, data: { runAt: now } })
+    expect(items).toHaveLength(0)
+  }).toPass({ timeout: 30_000, intervals: [500] })
+}
+
+/** A board user whose address is confirmed, with their token. */
+export async function seedPerson(request: APIRequestContext, name: string): Promise<{ id: string; email: string; token: string }> {
+  const email = `${name}-${unique()}@example.com`
+  const made = await request.post(`${API}/api/collections/users/records`, { data: { email, password: "correcthorse", passwordConfirm: "correcthorse" } })
+  expect(made.ok(), await made.text()).toBeTruthy()
+  const { id } = await made.json()
+  const confirmed = await request.patch(`${API}/api/collections/users/records/${id}`, {
+    headers: { Authorization: await adminToken(request) },
+    data: { verified: true },
+  })
+  expect(confirmed.ok(), await confirmed.text()).toBeTruthy()
+  const auth = await request.post(`${API}/api/collections/users/auth-with-password`, { data: { identity: email, password: "correcthorse" } })
+  return { id, email, token: (await auth.json()).token }
 }
 
 /** The path and query of the email's link to this page. */

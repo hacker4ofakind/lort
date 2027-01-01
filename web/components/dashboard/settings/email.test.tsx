@@ -5,7 +5,7 @@ import { ClientResponseError } from "pocketbase"
 import { toast } from "sonner"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { EmailBanner } from "@/components/dashboard/email-banner"
-import { EmailSection, sendingProblem } from "@/components/dashboard/settings/email-section"
+import { EmailSection, expiredLine, heldLine, sendingProblem } from "@/components/dashboard/settings/email-section"
 import { TeamSection } from "@/components/dashboard/settings/team-section"
 import type { EmailStatus } from "@/lib/api"
 import { DEFAULT_CONFIG } from "@/lib/config"
@@ -22,10 +22,10 @@ vi.mock("@/app/providers", () => ({ useConfig: () => ({ ...DEFAULT_CONFIG, featu
 
 const off: EmailStatus = {
   on: false, provider: "resend", from: "", suggestedFrom: "updates@feedback.driftnote.app", host: "", port: 0, username: "",
-  hasSecret: false, waiting: 0, paused: "", failedLastHour: 0, broken: false,
+  hasSecret: false, waiting: 0, paused: "", failedLastHour: 0, broken: false, subscribers: 0, resumesAt: null, expired: 0,
 }
 const on: EmailStatus = {
-  ...off, on: true, provider: "smtp", from: "updates@driftnote.app", host: "mail.driftnote.app", port: 587, username: "me", hasSecret: true,
+  ...off, on: true, provider: "smtp", from: "updates@driftnote.app", host: "mail.driftnote.app", port: 587, username: "me", hasSecret: true, subscribers: 412,
 }
 
 const show = (ui: React.ReactNode) =>
@@ -80,7 +80,7 @@ describe("Settings → Email", () => {
     api.emailStatus.mockResolvedValue(on)
     show(<EmailSection />)
     expect(await screen.findByText("Connected to mail.driftnote.app")).toBeInTheDocument()
-    expect(screen.getByText("Sending as updates@driftnote.app")).toBeInTheDocument()
+    expect(screen.getByText("Sending as updates@driftnote.app · 412 verified subscribers")).toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: "Change" }))
     const password = await screen.findByLabelText("Password")
     expect(password).toHaveValue("")
@@ -113,6 +113,35 @@ describe("Settings → Email", () => {
     show(<EmailSection />)
     await userEvent.click(await screen.findByRole("button", { name: "Send a test email" }))
     await waitFor(() => expect(toast).toHaveBeenCalledWith("Sent a test email to luk@driftnote.app."))
+  })
+
+  it("counts one subscriber", async () => {
+    api.emailStatus.mockResolvedValue({ ...on, subscribers: 1 })
+    show(<EmailSection />)
+    expect(await screen.findByText("Sending as updates@driftnote.app · 1 verified subscriber")).toBeInTheDocument()
+  })
+
+  it("says when held emails go on, in local time and without a warning", async () => {
+    const resumesAt = new Date(2027, 0, 2, 2, 0).toISOString()
+    api.emailStatus.mockResolvedValue({ ...on, paused: "reserve", waiting: 300, resumesAt })
+    show(<EmailSection />)
+    const line = await screen.findByText(
+      "300 emails are waiting. More go out from 02 Jan, 02:00. Lort keeps the rest of your provider's daily limit for password resets and sign-ups."
+    )
+    expect(line.closest("[role=status]")!.querySelector("svg")).toBeNull()
+    expect(heldLine({ ...on, paused: "reserve", waiting: 1, resumesAt })).toMatch(/^1 email is waiting\. It goes out from 02 Jan, 02:00\./)
+    expect(heldLine({ ...on, paused: "limit", waiting: 3 })).toBeNull()
+  })
+
+  it("says how many emails were dropped", async () => {
+    expect(expiredLine(on)).toBeNull()
+    expect(expiredLine({ ...on, expired: 1 })).toBe(
+      "1 email couldn't go out within 14 days and was dropped. A bigger plan at your provider sends more a day."
+    )
+    api.emailStatus.mockResolvedValue({ ...on, expired: 12 })
+    show(<EmailSection />)
+    const line = await screen.findByText(/^12 emails couldn't go out within 14 days and were dropped\./)
+    expect(line.querySelector("svg")).not.toBeNull()
   })
 
   it("says what's wrong with sending", () => {
