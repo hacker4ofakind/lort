@@ -556,3 +556,125 @@ func TestARequestDuringATryKeepsTheJobAlive(t *testing.T) {
 		}
 	}
 }
+
+func TestAHoldStopsOnlyLowPriorityJobs(t *testing.T) {
+	f := newFixture(t)
+	hold := jobs.Hold{Until: f.now.Add(time.Hour), From: 10, Reason: "reserve"}
+	first := f.add(t, jobs.Spec{Key: "first", Priority: 10})
+	f.now = f.now.Add(time.Second)
+	f.add(t, jobs.Spec{Key: "second", Priority: 10})
+	f.add(t, jobs.Spec{Key: "third", Priority: 12})
+	f.fails["first"] = hold
+	f.expect(t, "first")
+	f.add(t, jobs.Spec{Key: "urgent"})
+	f.expect(t, "urgent")
+	if st := f.q.Lane("a"); !st.HeldUntil.Equal(hold.Until) || st.HoldReason != "reserve" || st.PauseReason != "" || st.FailedLastHour != 0 {
+		t.Errorf("lane = %+v", st)
+	}
+	f.now = hold.Until
+	delete(f.fails, "first")
+	f.expect(t, "first", "second", "third")
+	if r := f.job(t, first); r.GetInt("attempts") != 0 || r.GetString("state") != "done" {
+		t.Errorf("first = %v after %d attempts", r.GetString("state"), r.GetInt("attempts"))
+	}
+	if st := f.q.Lane("a"); !st.HeldUntil.IsZero() || st.HoldReason != "" {
+		t.Errorf("lane after the hold = %+v", st)
+	}
+}
+
+func TestResetClearsAHold(t *testing.T) {
+	f := newFixture(t)
+	f.add(t, jobs.Spec{Key: "a", Priority: 10})
+	f.fails["a"] = jobs.Hold{Until: f.now.Add(time.Hour), From: 10}
+	f.expect(t, "a")
+	if err := f.q.Reset("a", true); err != nil {
+		t.Fatal(err)
+	}
+	delete(f.fails, "a")
+	f.expect(t, "a")
+
+	// A try that began before the reset can't hold the lane again.
+	tries := 0
+	f.q.Handle("test", jobs.Handler{Lane: "a", Run: func(context.Context, jobs.Job) error {
+		if tries++; tries > 1 {
+			return nil
+		}
+		if err := f.q.Reset("a", false); err != nil {
+			t.Error(err)
+		}
+		return jobs.Hold{Until: f.now.Add(time.Hour), From: 10}
+	}})
+	f.add(t, jobs.Spec{Key: "b", Priority: 10})
+	f.q.RunDue()
+	if tries != 2 || !f.q.Lane("a").HeldUntil.IsZero() {
+		t.Errorf("ran %d times, lane = %+v", tries, f.q.Lane("a"))
+	}
+}
+
+func TestCancelPrefix(t *testing.T) {
+	f := newFixture(t)
+	a := f.add(t, jobs.Spec{Key: "shipped:a:1"})
+	b := f.add(t, jobs.Spec{Key: "shipped:a:2"})
+	other := f.add(t, jobs.Spec{Key: "shipped:ab:1"})
+	under := f.add(t, jobs.Spec{Key: "shippedxa:1"})
+	running := f.add(t, jobs.Spec{Key: "shipped:a:3"})
+	if _, err := f.app.DB().Update("jobs", dbx.Params{"state": "running"}, dbx.HashExp{"id": running}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	n, err := f.q.CancelPrefix(f.app, "shipped:a:")
+	if err != nil || n != 2 {
+		t.Fatalf("cancelled %d, %v", n, err)
+	}
+	for id, want := range map[string]string{a: "cancelled", b: "cancelled", other: "queued", under: "queued", running: "running"} {
+		if got := f.job(t, id).GetString("state"); got != want {
+			t.Errorf("%s is %s, want %s", f.job(t, id).GetString("key"), got, want)
+		}
+	}
+	if _, err := f.q.CancelPrefix(f.app, ""); err == nil {
+		t.Error("an empty prefix would cancel everything")
+	}
+}
+
+func TestAJobsOwnFaultSaysNothingAboutTheLane(t *testing.T) {
+	f := newFixture(t)
+	f.fails["a"] = jobs.Limit{MaxAttempts: 1, OwnFault: true, Err: errors.New("no such mailbox")}
+	id := f.add(t, jobs.Spec{Key: "a"})
+	f.expect(t, "a")
+	if r := f.job(t, id); r.GetString("state") != "failed" || !r.GetBool("ownFault") {
+		t.Errorf("job = %s, ownFault %v", r.GetString("state"), r.GetBool("ownFault"))
+	}
+	broken, err := f.q.Broken("a")
+	if err != nil || broken || f.q.Lane("a").FailedLastHour != 0 {
+		t.Errorf("broken = %v, failures = %d, %v", broken, f.q.Lane("a").FailedLastHour, err)
+	}
+}
+
+func TestCleanupOfThousandsIsQuickAndKeepsEachLanesLatestSuccess(t *testing.T) {
+	f := newFixture(t)
+	// 5,000 old successes in two lanes, one second apart.
+	if _, err := f.app.DB().NewQuery(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 4999)
+		INSERT INTO jobs (id, kind, lane, [[key]], payload, priority, state, lastError, created, updated)
+		SELECT printf('old%012d', i), 'test', CASE i % 2 WHEN 0 THEN 'a' ELSE 'b' END, '', '{}', 0, 'done', '',
+			strftime('%Y-%m-%d %H:%M:%S.000Z', '2026-12-01', '+' || i || ' seconds'),
+			strftime('%Y-%m-%d %H:%M:%S.000Z', '2026-12-01', '+' || i || ' seconds') FROM n`).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	if err := f.q.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	// One pass over the table takes about a second under -race on a CI runner; one query per row
+	// takes far longer than this.
+	if took := time.Since(began); took > 10*time.Second {
+		t.Errorf("took %v", took)
+	}
+	left, err := f.app.FindAllRecords("jobs")
+	if err != nil || len(left) != 2 {
+		t.Fatalf("%d jobs left, %v", len(left), err)
+	}
+	for _, r := range left {
+		if r.Id != "old000000004998" && r.Id != "old000000004999" {
+			t.Errorf("kept %s", r.Id)
+		}
+	}
+}

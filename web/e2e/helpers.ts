@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
 import AxeBuilder from "@axe-core/playwright"
-import { expect, type APIRequestContext, type Page } from "@playwright/test"
+import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test"
 
 export const API = "http://127.0.0.1:4052"
 
@@ -58,9 +58,30 @@ export async function signInAdmin(page: Page) {
   await page.waitForURL(/\/dashboard\/requests/)
 }
 
-/** Nothing makes the page itself scroll sideways. */
+/** Nothing makes the page itself scroll sideways. Polls, since popovers move a frame after a resize. */
 export async function expectNoSidewaysScroll(page: Page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+}
+
+/** The focused control shows its whole focus ring inside this scrolling box: no side of it is cut off. */
+export async function expectWholeFocusRing(box: Locator) {
+  await expect(async () => {
+    const cut = await box.evaluate((el) => {
+      const edge = el.getBoundingClientRect()
+      let rings = 0
+      for (let at = document.activeElement; at && at !== el; at = at.parentElement) {
+        const css = getComputedStyle(at)
+        if (css.outlineStyle === "none" || !parseFloat(css.outlineWidth)) continue
+        rings++
+        const out = parseFloat(css.outlineWidth) + parseFloat(css.outlineOffset)
+        const r = at.getBoundingClientRect()
+        if (r.top - out < edge.top || r.bottom + out > edge.bottom || r.left - out < edge.left || r.right + out > edge.right)
+          return `${at.outerHTML.slice(0, 120)}: ${r.top - out} to ${r.bottom + out}, in ${edge.top} to ${edge.bottom}`
+      }
+      return rings ? "" : `no ring on ${document.activeElement?.outerHTML.slice(0, 200)}`
+    })
+    expect(cut).toBe("")
+  }).toPass({ timeout: 3000 })
 }
 
 /** axe on the current page: no WCAG 2.2 A/AA violations, and sound landmarks. */
@@ -184,6 +205,7 @@ export interface SunkMail {
   text: string
   html: string
   links: string[]
+  headers: Record<string, string> // lower-case names
 }
 
 /** Turns email on (through the sink) or off, straight through the API. */
@@ -224,6 +246,41 @@ export async function mailFor(request: APIRequestContext, to: string, subject?: 
     expect(mails.length).toBeGreaterThan(0)
   }).toPass({ timeout: 15_000 })
   return mails[mails.length - 1]
+}
+
+/** Everything that arrived for this address so far. */
+export async function mailsFor(request: APIRequestContext, to: string): Promise<SunkMail[]> {
+  return (await request.get(`${SINK}/messages?to=${encodeURIComponent(to)}`)).json()
+}
+
+/**
+ * Runs every waiting job now instead of after its minute, and waits until none is left: the emails
+ * that are due, and for a changelog post first the job that works out who gets them.
+ */
+export async function runJobs(request: APIRequestContext) {
+  const headers = { Authorization: await adminToken(request) }
+  await expect(async () => {
+    const res = await request.get(`${API}/api/collections/jobs/records?perPage=200&filter=${encodeURIComponent("state = 'queued' || state = 'running'")}`, { headers })
+    const { items } = (await res.json()) as { items: { id: string; runAt: string; state: string }[] }
+    const now = new Date().toISOString().replace("T", " ")
+    for (const j of items.filter((j) => j.state === "queued" && j.runAt > now))
+      await request.patch(`${API}/api/collections/jobs/records/${j.id}`, { headers, data: { runAt: now } })
+    expect(items).toHaveLength(0)
+  }).toPass({ timeout: 30_000, intervals: [500] })
+}
+
+/** A board user whose address is confirmed, with their token. */
+export async function seedPerson(request: APIRequestContext, name: string): Promise<{ id: string; email: string; token: string }> {
+  const email = `${name}-${unique()}@example.com`
+  // Confirmed from the start: confirming after a sign-up races the email that asks for it.
+  const made = await request.post(`${API}/api/collections/users/records`, {
+    headers: { Authorization: await adminToken(request) },
+    data: { email, password: "correcthorse", passwordConfirm: "correcthorse", verified: true },
+  })
+  expect(made.ok(), await made.text()).toBeTruthy()
+  const { id } = await made.json()
+  const auth = await request.post(`${API}/api/collections/users/auth-with-password`, { data: { identity: email, password: "correcthorse" } })
+  return { id, email, token: (await auth.json()).token }
 }
 
 /** The path and query of the email's link to this page. */

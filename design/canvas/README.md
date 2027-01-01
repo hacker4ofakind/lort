@@ -16,4 +16,4 @@ CSS variables are the tokens in `DESIGN.md`.
 | `S-` | Loading skeletons |
 | `L-` | Light-theme versions |
 
-Added since: `D-Settings-Email` (Settings → Email states, its dialogs and the invite) and `P-Email` (the account emails).
+Added since: `D-Settings-Email` (Settings → Email states, its dialogs and the invite), `P-Email` (the account emails and the three notifications), `P-Profile` (Your profile with its email switches) and `P-Unsubscribe` (the page behind the links in the emails).

@@ -63,8 +63,9 @@ var revised = append(slices.Clone(locked), "completeAttached")
 
 // Bind guards the changelogs collection: the record API (creates refused, an allowlist of draft
 // fields, the revision precondition) and every save, whichever route makes it (slugs, excerpts,
-// live posts are read-only, published posts can't be deleted).
-func Bind(app core.App) {
+// live posts are read-only, published posts can't be deleted). Deleting tells s's notifier; s may
+// be nil.
+func Bind(app core.App, s *Service) {
 	app.OnRecordCreateRequest(schema.Changelogs).BindFunc(func(e *core.RecordRequestEvent) error {
 		return apis.NewBadRequestError(msgUseNewPost, nil)
 	})
@@ -79,7 +80,7 @@ func Bind(app core.App) {
 	})
 	app.OnRecordUpdate(schema.Changelogs).BindFunc(onUpdate)
 	app.OnRecordDeleteRequest(schema.Changelogs).BindFunc(onDeleteRequest)
-	app.OnRecordDelete(schema.Changelogs).BindFunc(onDelete)
+	app.OnRecordDelete(schema.Changelogs).BindFunc(func(e *core.RecordEvent) error { return onDelete(e, s) })
 }
 
 // onDeleteRequest makes the clean-up of an abandoned new post conditional, in the same
@@ -119,7 +120,7 @@ func onDeleteRequest(e *core.RecordRequestEvent) error {
 
 // onDelete checks the stored state and deletes in one transaction. The record in the event was
 // read earlier, so it can still say scheduled after the cron or a click has published the post.
-func onDelete(e *core.RecordEvent) error {
+func onDelete(e *core.RecordEvent, s *Service) error {
 	outer := e.App
 	defer func() { e.App = outer }()
 	return outer.RunInTransaction(func(txApp core.App) error {
@@ -133,6 +134,11 @@ func onDelete(e *core.RecordEvent) error {
 		}
 		if fresh.GetString("state") == Published {
 			return apis.NewBadRequestError(msgDeleteLive, nil)
+		}
+		if s != nil && s.Notifier != nil {
+			if err := s.Notifier.Deleted(txApp, fresh); err != nil {
+				return err
+			}
 		}
 		e.Record = fresh
 		return e.Next()

@@ -156,7 +156,7 @@ describe("EditorPage", () => {
   it("refreshes the request caches when publishing completes requests", async () => {
     editorPost.mockResolvedValue(post())
     const tp = { ...post(), state: "published" as const, publishedAt: "2026-10-23T09:00:00Z" }
-    publishPost.mockResolvedValue({ post: tp, completed: 2 })
+    publishPost.mockResolvedValue({ post: tp, completed: 2, people: 0 })
     const { qc } = renderEditor()
     const invalidate = vi.spyOn(qc, "invalidateQueries")
     await userEvent.click(await screen.findByRole("button", { name: "Publish" }))

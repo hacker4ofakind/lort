@@ -20,6 +20,7 @@ const (
 	Changelogs = "changelogs"
 	Settings   = "settings"
 	Jobs       = "jobs"
+	Notices    = "notices"
 )
 
 const imageMax = 5 << 20
@@ -31,7 +32,7 @@ func Ensure(app core.App) error {
 	return app.RunInTransaction(func(tx core.App) error {
 		steps := []func(core.App) error{
 			ensureUsers, ensureSuperusers, ensureBoards, ensureTags, ensureRequests, ensureVotes,
-			ensureComments, ensureActivity, ensureChangelogs, backfillStatusTime, ensureSettings, ensureJobs, ensureSearch, ensureRateLimits,
+			ensureComments, ensureActivity, ensureChangelogs, backfillStatusTime, ensureSettings, ensureJobs, ensureNotices, ensureSearch, ensureRateLimits,
 		}
 		for _, step := range steps {
 			if err := step(tx); err != nil {
@@ -81,9 +82,13 @@ func ensureUsers(app core.App) error {
 	add(c,
 		&core.BoolField{Name: "isAdmin"},
 		&core.BoolField{Name: "banned"},
-		&core.JSONField{Name: "notify", MaxSize: 2000},
+		&core.JSONField{Name: "notify", MaxSize: 2000, Hidden: true},
 		&core.TextField{Name: "unsubscribeToken", Hidden: true},
 	)
+	// Profiles are public, so hiding it from the output alone would leave it open to filters. Set on
+	// existing boards too: add() skips fields that exist.
+	c.Fields.GetByName("notify").SetHidden(true)
+	c.AddIndex("idx_users_unsubscribeToken", true, "unsubscribeToken", "unsubscribeToken != ''")
 	// People may edit their own name and avatar, never their admin or ban flags.
 	c.UpdateRule = types.Pointer("id = @request.auth.id && @request.body.isAdmin:isset = false && @request.body.banned:isset = false")
 	// Public profiles: anyone may read name and avatar; the email stays hidden by PocketBase.
@@ -93,7 +98,12 @@ func ensureUsers(app core.App) error {
 	c.VerificationToken.Duration = 24 * 60 * 60
 	c.PasswordResetToken.Duration = 30 * 60
 	noSignInAlerts(c)
-	return app.Save(c)
+	if err := app.Save(c); err != nil {
+		return err
+	}
+	// People from before unsubscribe links existed get a token too. New ones get theirs from a hook.
+	_, err = app.DB().NewQuery("UPDATE users SET unsubscribeToken = lower(hex(randomblob(16))) WHERE unsubscribeToken = ''").Execute()
+	return err
 }
 
 // noSignInAlerts turns off PocketBase's own "new device" email. It is on by default and would
@@ -265,6 +275,8 @@ func ensureChangelogs(app core.App) error {
 		&core.TextField{Name: "publishError", Max: 300},
 		// Rises by one on every content save, so an edit made from a stale copy is refused.
 		&core.NumberField{Name: "revision", OnlyInt: true},
+		// The requests this post marked as completed, whoever has been told so far.
+		&core.JSONField{Name: "completedRequests", MaxSize: 20000},
 	)
 	// Display thumbs: the cover's share size, and a width-capped size for body images.
 	c.Fields.GetByName("cover").(*core.FileField).Thumbs = []string{"1200x630", "1600x0"}
@@ -301,6 +313,12 @@ func ensureSettings(app core.App) error {
 		&core.BoolField{Name: "roadmapPublic"},
 		// Email was set up or turned off once, so .env no longer seeds it.
 		&core.BoolField{Name: "emailConfigured"},
+		// The provider's daily limit as Lort met it, and when (mail/reserve.go). 0 means not known.
+		&core.NumberField{Name: "emailDayLimit", OnlyInt: true},
+		&core.DateField{Name: "emailDayLimitAt"},
+		// Since when emails go through the account that is set up now: older ones don't count
+		// toward its daily limit.
+		&core.DateField{Name: "emailAccountAt"},
 	)
 	// The favicon is the logo's 64x64 thumb. Set on existing boards too: add() skips fields that exist.
 	c.Fields.GetByName("logo").(*core.FileField).Thumbs = []string{"64x64"}
@@ -335,10 +353,29 @@ func ensureJobs(app core.App) error {
 		&core.SelectField{Name: "state", MaxSelect: 1, Required: true,
 			Values: []string{"queued", "running", "done", "failed", "cancelled"}},
 		&core.TextField{Name: "lastError", Max: 500},
+		&core.BoolField{Name: "ownFault"}, // it failed through its own fault, not the lane's
 	)
 	c.ListRule, c.ViewRule, c.CreateRule, c.UpdateRule, c.DeleteRule = nil, nil, nil, nil, nil
 	c.AddIndex("idx_jobs_state_lane_runAt", false, "state, lane, runAt", "")
 	c.AddIndex("idx_jobs_key", false, "`key`", "")
+	return app.Save(c)
+}
+
+// ensureNotices is who was told about which shipped request or changelog post. Only the mail
+// package touches it (notices.go), in raw SQL. Nothing prunes it.
+func ensureNotices(app core.App) error {
+	c := collection(app, Notices)
+	add(c,
+		&core.RelationField{Name: "user", CollectionId: id(app, Users), MaxSelect: 1, Required: true, CascadeDelete: true},
+		&core.SelectField{Name: "kind", MaxSelect: 1, Required: true, Values: []string{"request", "post"}},
+		&core.TextField{Name: "subject", Required: true, Max: 15}, // the request's or post's id
+		&core.TextField{Name: "job", Max: 15},                     // the job that carries the email
+		&core.DateField{Name: "sentAt"},                           // empty until the email was accepted
+	)
+	c.ListRule, c.ViewRule, c.CreateRule, c.UpdateRule, c.DeleteRule = nil, nil, nil, nil, nil
+	c.AddIndex("idx_notices_user_subject", true, "user, kind, subject", "")
+	c.AddIndex("idx_notices_subject", false, "kind, subject", "")
+	c.AddIndex("idx_notices_job", false, "job", "")
 	return app.Save(c)
 }
 

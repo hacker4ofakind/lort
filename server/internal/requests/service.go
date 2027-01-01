@@ -30,13 +30,46 @@ var (
 // UndoWindow is how long a completion can be undone (and how long its emails wait).
 const UndoWindow = 60 * time.Second
 
+// Cause is what completed a request.
+type Cause string
+
+const (
+	ByTeam Cause = "team" // triage or the roadmap
+	ByPost Cause = "post" // a changelog post that lists it went live
+)
+
+// Notifier hears about completions, inside the transaction that makes them. An error undoes the
+// change.
+type Notifier interface {
+	// Completed runs for every completion, whatever its cause. people is how many will be told.
+	Completed(tx core.App, request, actor *core.Record, cause Cause) (people int, err error)
+	// Uncompleted runs when a request stops being Completed.
+	Uncompleted(tx core.App, requestID string) error
+}
+
 type Service struct {
 	App core.App
 	Now func() time.Time
+	// Notifier may be nil: then nobody is told.
+	Notifier Notifier
 }
 
 func New(app core.App) *Service {
 	return &Service{App: app, Now: time.Now}
+}
+
+// With returns the service working inside tx, with the same clock and notifier.
+func (s *Service) With(tx core.App) *Service {
+	c := *s
+	c.App = tx
+	return &c
+}
+
+func (s *Service) uncompleted(tx core.App, requestID string) error {
+	if s.Notifier == nil {
+		return nil
+	}
+	return s.Notifier.Uncompleted(tx, requestID)
 }
 
 // Change is the result of a status change.
@@ -44,6 +77,7 @@ type Change struct {
 	From    status.Status `json:"from"`
 	To      status.Status `json:"to"`
 	Roadmap string        `json:"roadmap"` // "added", "removed" or ""
+	People  int           `json:"people"`  // how many will be told that it shipped
 }
 
 func (s *Service) find(app core.App, id string) (*core.Record, error) {
@@ -155,7 +189,7 @@ func (s *Service) Recount(app core.App, requestID string) error {
 
 // SetStatus applies a triage action. actor is the team member's users profile.
 func (s *Service) SetStatus(requestID string, action status.Action, actor *core.Record) (Change, error) {
-	return s.changeStatus(requestID, actor, func(r *core.Record) (status.Status, error) {
+	return s.changeStatus(requestID, actor, ByTeam, func(r *core.Record) (status.Status, error) {
 		to, err := status.Next(status.Status(r.GetString("status")), action)
 		if err != nil {
 			return "", err
@@ -171,7 +205,7 @@ func (s *Service) SetStatus(requestID string, action status.Action, actor *core.
 // Ship marks an open request Completed because a changelog post that lists it went live. It is
 // a status change like any other (one timeline entry, the time stamped), with no Undo window.
 func (s *Service) Ship(requestID string, actor *core.Record) (Change, error) {
-	return s.changeStatus(requestID, actor, func(r *core.Record) (status.Status, error) {
+	return s.changeStatus(requestID, actor, ByPost, func(r *core.Record) (status.Status, error) {
 		if err := status.Ship(status.Status(r.GetString("status"))); err != nil {
 			return "", err
 		}
@@ -182,9 +216,9 @@ func (s *Service) Ship(requestID string, actor *core.Record) (Change, error) {
 // changeStatus is the one place a request's status changes by a team decision: it finds the
 // request, lets decide pick the new status (and apply side effects to the record), then saves
 // and logs the change in one transaction. decide returning the status the request already has
-// means there is nothing to do: no save and no timeline entry. Completion emails, webhooks and
-// the like belong here, so every route that changes a status gets them.
-func (s *Service) changeStatus(requestID string, actor *core.Record, decide func(r *core.Record) (status.Status, error)) (Change, error) {
+// means there is nothing to do: no save and no timeline entry. The Notifier is called here, so every
+// route that changes a status gets its emails (and later its webhooks).
+func (s *Service) changeStatus(requestID string, actor *core.Record, cause Cause, decide func(r *core.Record) (status.Status, error)) (Change, error) {
 	var ch Change
 	err := s.App.RunInTransaction(func(tx core.App) error {
 		r, err := s.find(tx, requestID)
@@ -206,7 +240,16 @@ func (s *Service) changeStatus(requestID string, actor *core.Record, decide func
 			return err
 		}
 		ch = Change{From: from, To: to, Roadmap: status.RoadmapChange(from, to)}
-		return logActivityAt(tx, r.Id, actor, "status_changed", string(from), string(to), since)
+		if err := logActivityAt(tx, r.Id, actor, "status_changed", string(from), string(to), since); err != nil {
+			return err
+		}
+		if from == status.Completed {
+			return s.uncompleted(tx, r.Id)
+		}
+		if to == status.Completed && s.Notifier != nil {
+			ch.People, err = s.Notifier.Completed(tx, r, actor, cause)
+		}
+		return err
 	})
 	return ch, err
 }
@@ -249,7 +292,7 @@ func (s *Service) UndoComplete(requestID string) (Change, error) {
 			return err
 		}
 		ch = Change{From: status.Completed, To: from, Roadmap: status.RoadmapChange(status.Completed, from)}
-		return nil
+		return s.uncompleted(tx, r.Id)
 	})
 	return ch, err
 }
@@ -288,6 +331,9 @@ func (s *Service) Merge(sourceID, targetID string, actor *core.Record) error {
 		src.Set("status", string(status.Closed))
 		src.Set("mergedInto", dst.Id)
 		if err := tx.Save(src); err != nil {
+			return err
+		}
+		if err := s.uncompleted(tx, src.Id); err != nil {
 			return err
 		}
 		if _, err := s.recount(tx, dst); err != nil {

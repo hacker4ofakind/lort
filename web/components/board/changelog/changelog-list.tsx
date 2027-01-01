@@ -43,6 +43,7 @@ export function ChangelogList() {
       </h1>
       <p className="mt-2 mb-[18px] max-w-[60ch] text-body text-ink-2 sm:mt-3 sm:mb-[26px] sm:text-body-lg">
         Everything the team shipped, newest first.
+        {config.features.email && " Sign in with a verified email to get these in your inbox."}
       </p>
       <div className="mb-2 max-w-full overflow-x-auto">
         <Segmented aria-label="Filter by label" options={FILTERS} value={label || "all"} onValueChange={setLabel} />

@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query"
 import { IconPlus, IconSearch } from "@tabler/icons-react"
 import { toast } from "sonner"
+import { useConfig } from "@/app/providers"
 import { LoadMore } from "@/components/board/load-more"
 import { PostsSkeleton } from "@/components/dashboard/changelog/posts-skeleton"
 import { PostsTable } from "@/components/dashboard/changelog/posts-table"
@@ -53,6 +54,7 @@ export function postSearch(f: PostFilters): string {
 
 /** /dashboard/changelog: the posts, filters in the URL, and New post. */
 export function PostsPage() {
+  const { features } = useConfig()
   const router = useRouter()
   const pathname = usePathname()
   const filters = parsePostFilters(useSearchParams())
@@ -148,7 +150,13 @@ export function PostsPage() {
           <Empty className="rounded-lg border bg-card">
             <EmptyHeader>
               <EmptyTitle>{search ? "No posts match these filters." : "No posts yet"}</EmptyTitle>
-              {!search && <EmptyDescription>Write one when something ships. People love hearing what changed.</EmptyDescription>}
+              {!search && (
+                <EmptyDescription>
+                  {features.email
+                    ? "Verified users get an email when you publish."
+                    : "Write one when something ships. People love hearing what changed."}
+                </EmptyDescription>
+              )}
             </EmptyHeader>
             {search && (
               <Button

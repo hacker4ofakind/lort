@@ -15,7 +15,7 @@ import { CoverField } from "@/components/dashboard/changelog/editor/cover-field"
 import { EditorSkeleton } from "@/components/dashboard/changelog/editor/editor-skeleton"
 import { LabelsField } from "@/components/dashboard/changelog/editor/labels-field"
 import { PostActions } from "@/components/dashboard/changelog/editor/post-actions"
-import { PublishMenu } from "@/components/dashboard/changelog/editor/publish-menu"
+import { publishedMessage, PublishMenu } from "@/components/dashboard/changelog/editor/publish-menu"
 import { SlugField } from "@/components/dashboard/changelog/editor/slug-field"
 import { CONFLICT, SIGNED_OUT, useAutosave, type Autosave } from "@/components/dashboard/changelog/editor/use-autosave"
 import { useDelayedUnpublish } from "@/components/dashboard/changelog/editor/use-delayed-unpublish"
@@ -27,10 +27,12 @@ import { Textarea } from "@/components/ui/textarea"
 import {
   deletePost,
   editorPost,
+  postAudience,
   publishPost,
   schedulePost,
   unschedulePost,
   type EditorPost,
+  type EmailStatus,
   type TeamPost,
 } from "@/lib/api"
 import { errorMessage, isNotFound } from "@/lib/errors"
@@ -115,22 +117,27 @@ function untouched(form: PostContent, server: { state: string; publishAt: string
   )
 }
 
-function SaveState({ autosave }: { autosave: Autosave }) {
+/** What autosave is doing. pending: an action such as publishing is on its way. */
+function SaveState({ autosave, pending }: { autosave: Autosave; pending: boolean }) {
   const { status, uploading, message } = autosave
   let text: React.ReactNode = null
-  if (uploading) text = "Uploading image…"
+  if (uploading) text = <span className="truncate">Uploading image…</span>
   else if (status === "saving") text = "Saving…"
   else if (status === "saved")
     text = (
       <>
-        <IconCheck className="size-3.5" stroke={2.6} aria-hidden />
-        Saved
+        <IconCheck className="size-3.5 shrink-0" stroke={2.6} aria-hidden />
+        <span>Saved</span>
       </>
     )
-  else if (status === "error") text = message
+  else if (status === "error") text = <span className="truncate">{message}</span>
   return (
     <>
-      <span className="inline-flex min-w-0 items-center gap-1.5 truncate text-caption font-normal text-muted-foreground">{text}</span>
+      {/* Its width doesn't depend on what it says, so the buttons and an open menu stay where they are. */}
+      <span className="order-3 flex min-w-0 flex-1 items-center gap-1.5 text-caption font-normal text-muted-foreground @min-[920px]:order-none @min-[920px]:shrink-0 @min-[920px]:basis-40">
+        {pending && <Spinner className="size-4 shrink-0" aria-label="Working" />}
+        {text}
+      </span>
       {/* Only errors, signing out and the first Saved after an error are announced. */}
       <span role="status" aria-live="polite" className="sr-only">
         {autosave.announce}
@@ -289,85 +296,97 @@ function Editor({ post }: { post: EditorPost }) {
 
   return (
     <main>
-      <div className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b border-surface-2 px-4 py-3 sm:gap-x-3.5 sm:px-7 md:py-0">
-        <BackLink />
-        <SaveState autosave={autosave} />
-        <span className="flex-1" />
-        <div className="w-[min(360px,32vw)] max-md:hidden">{slug(slugDesktop)}</div>
-        <Button variant="ghost" onClick={() => setPreview((p) => !p)} aria-pressed={preview}>
-          {preview ? "Back to editing" : "Preview"}
-        </Button>
-        {live ? (
-          <>
-            <Link href={`/changelog/${server.slug}`} className={buttonVariants({ variant: "ghost", className: "max-sm:hidden" })}>
-              View post
-            </Link>
-            <Button variant="secondary" disabled={actionPending} onClick={() => unpub.unpublish()}>
-              Unpublish
-            </Button>
-          </>
-        ) : (
-          <PublishMenu
-            slug={server.slug || "…"}
-            state={server.state === "scheduled" ? "scheduled" : "draft"}
-            publishAt={server.publishAt}
-            attached={form.attached}
-            completeAttached={form.completeAttached}
-            onCompleteChange={(v) => {
-              change({ completeAttached: v })
-              autosave.save({ completeAttached: v }, { now: true })
-            }}
-            disabled={actionPending || unpub.pending || autosave.status === "conflict"}
-            onPublishNow={() =>
-              void act(async () => {
-                const res = await publishPost(pbAdmin, id)
-                applyTeam(res.post)
-                const n = res.completed
-                if (n > 0) void refreshRequests()
-                toast(
-                  n > 0
-                    ? `Published, and ${n === 1 ? "1 request" : `${n} requests`} marked as completed.`
-                    : "Published. It's live on the changelog."
-                )
-              })
-            }
-            onSchedule={(at) =>
-              void act(async () => {
-                const tp = await schedulePost(pbAdmin, id, at)
-                applyTeam(tp)
-                toast(`Scheduled for ${dateTime(tp.publishAt ?? at.toISOString())}.`)
-              })
-            }
-            onUnschedule={() =>
-              void act(async () => {
-                applyTeam(await unschedulePost(pbAdmin, id))
-                toast("Back in drafts.")
-              })
-            }
-          />
-        )}
-        {actionPending && <Spinner className="size-4 text-muted-foreground" aria-label="Working" />}
-        <PostActions
-          title={form.title}
-          state={live ? "published" : server.state}
-          onDelete={async () => {
-            autosave.discard()
-            deleted.current = true
-            try {
-              await deletePost(pbAdmin, id)
-            } catch (err) {
-              deleted.current = false
-              toast(errorMessage(err))
-              return
-            }
-            await qc.invalidateQueries({ queryKey: ["changelogs"] })
-            toast("Post deleted.")
-            router.push("/dashboard/changelog")
-          }}
-        />
+      {/* One row when the bar itself (not the window: the sidebar takes its share) is wide enough for all of it.
+          Otherwise two, the back link and Publish above the rest, and the address below. */}
+      <div className="@container">
+        <div className="flex min-h-16 flex-wrap items-center gap-x-2 gap-y-1 border-b border-surface-2 px-4 py-3 [reading-flow:flex-visual] sm:px-7 @min-[920px]:flex-nowrap @min-[920px]:gap-x-3.5 @min-[920px]:py-0">
+          <BackLink />
+          <SaveState autosave={autosave} pending={actionPending} />
+          <div className="hidden min-w-28 basis-[360px] @min-[920px]:block">{slug(slugDesktop)}</div>
+          <Button variant="ghost" className="order-3 @min-[920px]:order-none" onClick={() => setPreview((p) => !p)} aria-pressed={preview}>
+            {preview ? "Back to editing" : "Preview"}
+          </Button>
+          <span aria-hidden className="order-2 basis-full @min-[920px]:hidden" />
+          <div className="order-1 ml-auto flex min-w-0 items-center gap-x-2 @min-[920px]:order-none @min-[920px]:ml-0 @min-[920px]:shrink-0 @min-[920px]:gap-x-3.5">
+            {live ? (
+              <>
+                <Link href={`/changelog/${server.slug}`} className={buttonVariants({ variant: "ghost", className: "max-sm:hidden" })}>
+                  View post
+                </Link>
+                <Button variant="secondary" disabled={actionPending} onClick={() => unpub.unpublish()}>
+                  Unpublish
+                </Button>
+              </>
+            ) : (
+              <PublishMenu
+                postId={id}
+                loadAudience={
+                  config.features.email
+                    ? async () => {
+                        await autosave.flush() // a request attached a moment ago counts too
+                        return postAudience(pbAdmin, id)
+                      }
+                    : undefined
+                }
+                slug={server.slug || "…"}
+                state={server.state === "scheduled" ? "scheduled" : "draft"}
+                publishAt={server.publishAt}
+                attached={form.attached}
+                completeAttached={form.completeAttached}
+                onCompleteChange={(v) => {
+                  change({ completeAttached: v })
+                  autosave.save({ completeAttached: v }, { now: true })
+                }}
+                disabled={actionPending || unpub.pending || autosave.status === "conflict"}
+                onPublishNow={() =>
+                  void act(async () => {
+                    const res = await publishPost(pbAdmin, id)
+                    applyTeam(res.post)
+                    if (res.completed > 0) void refreshRequests()
+                    // The dashboard's email banner keeps this up to date.
+                    const held = !!qc.getQueryData<EmailStatus>(keys.email)?.paused
+                    toast(publishedMessage(res, held))
+                  })
+                }
+                onSchedule={(at) =>
+                  void act(async () => {
+                    const tp = await schedulePost(pbAdmin, id, at)
+                    applyTeam(tp)
+                    toast(`Scheduled for ${dateTime(tp.publishAt ?? at.toISOString())}.`)
+                  })
+                }
+                onUnschedule={() =>
+                  void act(async () => {
+                    applyTeam(await unschedulePost(pbAdmin, id))
+                    toast("Back in drafts.")
+                  })
+                }
+              />
+            )}
+          </div>
+          <div className="order-4 empty:hidden @min-[920px]:order-none">
+            <PostActions
+              title={form.title}
+              state={live ? "published" : server.state}
+              onDelete={async () => {
+                autosave.discard()
+                deleted.current = true
+                try {
+                  await deletePost(pbAdmin, id)
+                } catch (err) {
+                  deleted.current = false
+                  toast(errorMessage(err))
+                  return
+                }
+                await qc.invalidateQueries({ queryKey: ["changelogs"] })
+                toast("Post deleted.")
+                router.push("/dashboard/changelog")
+              }}
+            />
+          </div>
+        </div>
+        <div className="border-b border-surface-2 px-4 py-2.5 sm:px-7 @min-[920px]:hidden">{slug(slugPhone)}</div>
       </div>
-      {/* Phones: the address gets its own row. */}
-      <div className="border-b border-surface-2 px-4 py-2.5 md:hidden">{slug(slugPhone)}</div>
 
       {autosave.status === "conflict" && (
         <div role="alert" className="flex flex-wrap items-center gap-3 border-b bg-surface-2 px-4 py-3 sm:px-7">

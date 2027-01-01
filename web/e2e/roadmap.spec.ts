@@ -14,12 +14,13 @@ const card = (page: Page, title: string) => page.getByRole("button", { name: tit
 
 /** A real mouse drag: a few pixels to pass dnd-kit's activation distance, then over the target and release. */
 async function drag(page: Page, from: Locator, to: Locator) {
+  await from.scrollIntoViewIfNeeded() // earlier specs leave columns longer than the window
   const a = (await from.boundingBox())!
   const b = (await to.boundingBox())!
   await page.mouse.move(a.x + 24, a.y + 20)
   await page.mouse.down()
   await page.mouse.move(a.x + 44, a.y + 30, { steps: 4 })
-  await page.mouse.move(b.x + b.width / 2, b.y + 140, { steps: 16 })
+  await page.mouse.move(b.x + b.width / 2, Math.max(b.y, 0) + 140, { steps: 16 })
   await page.mouse.up()
 }
 

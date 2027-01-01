@@ -1,6 +1,6 @@
 // A mail server for tests and local development: it accepts every email and shows it over HTTP.
 //   SMTP on :2525 (no sign-in, no TLS)
-//   GET  http://127.0.0.1:2526/messages[?to=name@example.com]   what arrived, oldest first
+//   GET  http://127.0.0.1:2526/messages[?to=name@example.com]   what arrived, oldest first, with its headers
 //   DELETE /messages                                            forget it all
 //   POST /mode with ok, quota, mailbox or reject as the body    how to answer from now on
 // Set LORT_E2E_CONTAINER=1 to let a container reach it through host.docker.internal.
@@ -41,7 +41,7 @@ function split(raw) {
 function parse(raw, from, to) {
   const { headers, body } = split(raw)
   const boundary = /boundary="?([^";]+)"?/.exec(headers["content-type"] ?? "")?.[1]
-  const message = { from, to, subject: decodeHeader(headers.subject ?? ""), sender: decodeHeader(headers.from ?? ""), text: "", html: "" }
+  const message = { from, to, subject: decodeHeader(headers.subject ?? ""), sender: decodeHeader(headers.from ?? ""), headers, text: "", html: "" }
   for (const part of boundary ? body.split(`--${boundary}`).slice(1, -1) : []) {
     const p = split(part.replace(/^\r\n/, ""))
     message[p.headers["content-type"]?.startsWith("text/html") ? "html" : "text"] = unquote(p.body).trim()

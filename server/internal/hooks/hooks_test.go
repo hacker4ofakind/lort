@@ -28,7 +28,7 @@ type fixture struct {
 
 func newFixture(t testing.TB) *fixture {
 	app := testutil.NewApp(t)
-	hooks.Register(app, requests.New(app))
+	hooks.Register(app, requests.New(app), nil)
 	f := &fixture{app: app}
 	f.features = testutil.Board(t, app, "Features", true, false)
 	f.approval = testutil.Board(t, app, "Bugs", true, true)

@@ -56,7 +56,7 @@ func askEmailSetup(ctx context.Context, h Host, saved envfile.File, host string,
 			p.Say("If this board already has email set up, change it in Settings → Email instead.")
 		}
 	}
-	question := "Send emails? (confirming accounts, password resets)"
+	question := "Send emails? (confirming accounts, password resets, news about ideas)"
 	if from, _ := saved.Get(config.EmailFromEnv); from != "" {
 		note()
 		keep, err := p.Confirm("Keep sending emails from "+from+"?", true)

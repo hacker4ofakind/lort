@@ -39,8 +39,8 @@ export function CheckInbox({ email, onDone }: { email: string; onDone: () => voi
         <StepTitle focus>Check your inbox</StepTitle>
         {!confirmed && (
           <p className="mt-2.5 text-body text-ink-2">
-            We&apos;re sending a link to <b className="font-semibold break-words text-foreground">{email}</b>. Confirm it so we know it&apos;s
-            yours. It can take a few minutes, so check spam too.
+            We&apos;re sending a link to <b className="font-semibold break-words text-foreground">{email}</b>. Confirm it so we can
+            tell you when your ideas ship. It can take a few minutes, so check spam too.
           </p>
         )}
         <p role="status" className="mt-2.5 text-body text-ink-2 empty:hidden">
@@ -61,7 +61,9 @@ export function CheckInbox({ email, onDone }: { email: string; onDone: () => voi
                 Skip for now
               </Button>
             </p>
-            <p className="mt-1.5 text-caption font-normal text-muted-foreground">You can still suggest and vote.</p>
+            <p className="mt-1.5 text-caption font-normal text-muted-foreground">
+              You can still suggest and vote. You just won&apos;t get emails.
+            </p>
           </div>
         </>
       )}

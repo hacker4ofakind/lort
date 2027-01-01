@@ -1,9 +1,24 @@
-{{.Intro}}
+{{if .Reason}}{{if .Intro}}{{.Intro}}
+{{range .Requests}}
+{{.Title}}
+{{.Link}}
+{{end}}
+{{end}}{{if .Title}}{{.Title}}
+{{end}}{{if .BodyText}}
+{{.BodyText}}
+{{end}}{{range .Lines}}{{.}}
+{{end}}
+{{.Button}}: {{.Link}}
+
+{{.Reason}}
+Stop these emails: {{.Stop}}
+Stop all emails: {{.StopAll}}
+{{else}}{{.Intro}}
 {{if .Link}}
 {{.Button}}: {{.Link}}
 {{end}}{{if .Note}}
 {{.Note}}
-{{end}}
+{{end}}{{end}}
 --
 {{.BoardName}}
 {{.Board}}

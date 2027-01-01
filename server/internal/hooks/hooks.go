@@ -3,26 +3,36 @@ package hooks
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"time"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 
+	"github.com/hacker4ofakind/lort/server/internal/mail"
 	"github.com/hacker4ofakind/lort/server/internal/requests"
 	"github.com/hacker4ofakind/lort/server/internal/status"
 	"github.com/hacker4ofakind/lort/server/internal/team"
 )
 
-// Register binds every hook to app.
-func Register(app core.App, svc *requests.Service) {
+// Notifier hears about comments, inside the transaction that saves them.
+type Notifier interface {
+	Replied(tx core.App, comment, request, author *core.Record) error
+}
+
+// Register binds every hook to app. n may be nil: then nobody is told about replies.
+func Register(app core.App, svc *requests.Service, n Notifier) {
 	requests.BindStatusTime(app)
 	app.OnRecordCreateRequest("users").BindFunc(onUserCreate)
+	app.OnRecordUpdateRequest("users").BindFunc(onUserUpdate)
 	app.OnRecordCreateRequest("requests").BindFunc(func(e *core.RecordRequestEvent) error {
 		return onRequestCreate(e, svc)
 	})
 	app.OnRecordUpdateRequest("requests").BindFunc(onRequestUpdate)
-	app.OnRecordCreateRequest("comments").BindFunc(onCommentCreate)
+	app.OnRecordCreateRequest("comments").BindFunc(func(e *core.RecordRequestEvent) error {
+		return onCommentCreate(e, n)
+	})
 	app.OnRecordDeleteRequest("boards").BindFunc(onBoardDelete)
 	// Keep upvoteCount true when votes go away without ToggleVote, e.g. when a deleted
 	// account cascades into its votes. PocketBase's own delete handler runs after this one
@@ -84,6 +94,50 @@ func onUserCreate(e *core.RecordRequestEvent) error {
 		e.Record.Set("name", team.NameFromEmail(e.Record.Email()))
 	}
 	return e.Next()
+}
+
+// onUserUpdate saves the profile's email switches. They come as "emails", which is no field of
+// the record: notify is hidden, and PocketBase drops hidden fields from what people send. Without
+// them it still reads notify again: a save writes every column, so saving a name could otherwise
+// undo an unsubscribe made a moment ago.
+func onUserUpdate(e *core.RecordRequestEvent) error {
+	info, err := e.RequestInfo()
+	if err != nil {
+		return err
+	}
+	_, direct := info.Body["notify"]
+	direct = direct && e.HasSuperuserAuth()
+	var changes map[mail.Kind]bool
+	if raw, sent := info.Body["emails"]; sent && !direct {
+		if changes, err = mail.Switches(raw); err != nil {
+			return e.BadRequestError(err.Error(), nil)
+		}
+	}
+	outer := e.App
+	defer func() { e.App = outer }()
+	return outer.RunInTransaction(func(tx core.App) error {
+		e.App = tx
+		// e.Record was loaded before the write lock was ours, and a save writes every column. Put
+		// what the request changes on the record as it is now, or it would put back what was saved
+		// meanwhile: a name, a picture, a ban.
+		fresh, err := tx.FindRecordById("users", e.Record.Id)
+		if err != nil {
+			return err
+		}
+		before := e.Record.Original()
+		for _, f := range fresh.Collection().Fields {
+			if v := e.Record.GetRaw(f.GetName()); !reflect.DeepEqual(v, before.GetRaw(f.GetName())) {
+				fresh.SetRaw(f.GetName(), v)
+			}
+		}
+		e.Record = fresh
+		if !direct {
+			if err := mail.ApplySwitches(tx, e.Record, changes); err != nil {
+				return err
+			}
+		}
+		return e.Next()
+	})
 }
 
 func rejectBanned(e *core.RecordRequestEvent) error {
@@ -191,7 +245,7 @@ func onRequestCreate(e *core.RecordRequestEvent, svc *requests.Service) error {
 	})
 }
 
-func onCommentCreate(e *core.RecordRequestEvent) error {
+func onCommentCreate(e *core.RecordRequestEvent, n Notifier) error {
 	if err := honeypot(e); err != nil {
 		return err
 	}
@@ -220,7 +274,15 @@ func onCommentCreate(e *core.RecordRequestEvent) error {
 		}
 	}
 	c.Set("author", author.Id)
-	return e.Next()
+	outer := e.App
+	defer func() { e.App = outer }()
+	return outer.RunInTransaction(func(tx core.App) error {
+		e.App = tx
+		if err := e.Next(); err != nil || n == nil {
+			return err
+		}
+		return n.Replied(tx, c, req, author)
+	})
 }
 
 func onBoardDelete(e *core.RecordRequestEvent) error {

@@ -17,6 +17,8 @@ export interface User {
   verified: boolean
   isAdmin: boolean
   banned: boolean
+  /** Which emails they get (lib/notify.ts). The server only shows it to the person themself. */
+  notify?: unknown
 }
 
 export interface Admin {

@@ -1,16 +1,20 @@
 "use client"
 
 import { useState } from "react"
+import { useQuery } from "@tanstack/react-query"
 import { IconArrowBackUp, IconArrowUp, IconCalendar, IconChevronDown } from "@tabler/icons-react"
+import { Bone } from "@/components/lort/bone"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import { Checkbox } from "@/components/ui/checkbox"
 import { TimePicker } from "@/components/ui/time-picker"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import type { ChangelogState, RequestItem } from "@/lib/api"
+import type { ChangelogState, PostAudience, PublishResult, RequestItem } from "@/lib/api"
 import { attachedToComplete, scheduleAt } from "@/lib/changelog"
+import { people } from "@/lib/notify"
+import { keys } from "@/lib/query"
 import { OPEN_STATUSES } from "@/lib/status"
-import { dateTime } from "@/lib/time"
+import { dateTime, shortDate } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -24,6 +28,9 @@ export function dayLabel(date: Date, m: { today?: boolean; selected?: boolean })
 const pad = (n: number) => String(n).padStart(2, "0")
 
 export interface PublishMenuProps {
+  postId: string
+  /** Asks the server who gets an email. Left out when email is off. */
+  loadAudience?: () => Promise<PostAudience>
   slug: string
   state: Exclude<ChangelogState, "published">
   publishAt: string | null
@@ -36,6 +43,36 @@ export interface PublishMenuProps {
   onSchedule: (at: Date) => void
   onUnschedule: () => void
   now?: () => Date
+}
+
+/**
+ * What Publish now does, with the emails it sends. completing is the completion box. Pure, for tests.
+ * The order matters: it must never say less than what will be sent.
+ */
+export function publishSentence(a: PostAudience, completing: boolean): string {
+  const more = completing ? a.shippedIfCompleted : a.shipped
+  const andMore = more > 0 ? `, and ${more} more about what shipped` : ""
+  if (a.people > 0 && a.rest) {
+    const rest = a.people === 1 ? "the 1 person who hasn't" : `the ${a.people} people who haven't`
+    return `Goes live and emails ${rest} had it yet${andMore}.`
+  }
+  if (a.people > 0) return `Goes live and emails ${a.people} verified ${a.people === 1 ? "subscriber" : "subscribers"}${andMore}.`
+  if (more > 0) return `Goes live and emails ${people(more)} about what shipped.`
+  if (a.rest && a.emailedAt) return `Goes live. Everyone was already emailed on ${shortDate(a.emailedAt)}.`
+  return NO_EMAIL
+}
+
+const NO_EMAIL = "Goes live on the changelog straight away."
+
+/** The toast after Publish now. held: sending is paused, so there's no saying when. Pure, for tests. */
+export function publishedMessage({ completed, people: n }: Pick<PublishResult, "completed" | "people">, held: boolean): string {
+  const get = `${people(n)} ${n === 1 ? "gets" : "get"}`
+  const when = held ? "" : " in a minute"
+  if (completed > 0) {
+    const done = `Published, and ${completed === 1 ? "1 request" : `${completed} requests`} marked as completed.`
+    return n > 0 ? `${done} ${get} an email${when}.` : done
+  }
+  return n > 0 ? `Published. ${get} it by email${when}.` : "Published. It's live on the changelog."
 }
 
 /** The completion box's sentence: "the 2 attached requests", or "the attached request". */
@@ -71,6 +108,22 @@ export function PublishMenu(p: PublishMenuProps) {
   const [day, setDay] = useState<Date>(() => start().day)
   const [time, setTime] = useState(() => start().time)
 
+  // Asked again each time the menu opens, and an older answer is never shown while it is.
+  const { loadAudience } = p
+  const audience = useQuery({
+    queryKey: keys.audience(p.postId),
+    queryFn: () => loadAudience!(),
+    enabled: open && !!loadAudience,
+    staleTime: 0,
+    gcTime: 0,
+  })
+  const counting = !!loadAudience && audience.isFetching
+  const sentence = !loadAudience
+    ? NO_EMAIL
+    : audience.data && !audience.isError
+      ? publishSentence(audience.data, p.completeAttached)
+      : "Goes live and emails your subscribers."
+
   const at = scheduleAt(day, time)
   const timeProblem = !at ? "Pick a time." : at.getTime() <= now().getTime() ? "Pick a time in the future." : ""
   const completable = attachedToComplete(p.attached)
@@ -92,27 +145,41 @@ export function PublishMenu(p: PublishMenuProps) {
         }
       }}
     >
-      <PopoverTrigger render={<Button disabled={p.disabled} />}>
-        {p.state === "scheduled" && p.publishAt ? `Scheduled · ${dateTime(p.publishAt)}` : "Publish"}
+      <PopoverTrigger render={<Button disabled={p.disabled} className={cn(p.state === "scheduled" && "min-w-0 shrink px-3.5")} />}>
+        <span className="truncate">{p.state === "scheduled" && p.publishAt ? `Scheduled · ${dateTime(p.publishAt)}` : "Publish"}</span>
         <IconChevronDown className="size-[15px]" />
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Publish" className="w-[min(340px,calc(100vw-24px))] p-2">
+      {/* scroll-p: a control scrolled to by Tab shows its whole focus ring. */}
+      <PopoverContent align="end" aria-label="Publish" className="max-h-(--available-height) w-[min(340px,calc(100vw-24px))] scroll-p-3 overflow-y-auto p-2">
         <p className="px-2.5 pt-1.5 pb-2 text-caption text-muted-foreground">
           Goes live at <span className="font-semibold text-foreground">/changelog/{p.slug}</span>
         </p>
         <button
           type="button"
-          className={row}
+          className={cn(row, counting && "cursor-default hover:bg-transparent")}
           disabled={p.disabled}
+          // Not disabled while it counts: the focus would jump to the next row.
+          aria-disabled={counting || undefined}
+          aria-busy={counting}
           onClick={() => {
+            if (counting) return
             setOpen(false)
             p.onPublishNow()
           }}
         >
           <IconArrowUp className="mt-0.5 size-[18px] text-muted-foreground" aria-hidden />
-          <span>
-            <span className="block text-[14px] font-bold">Publish now</span>
-            <span className="text-caption font-normal text-muted-foreground">Goes live on the changelog straight away.</span>
+          <span className="min-w-0 flex-1">
+            <span className={cn("block text-[14px] font-bold", counting && "opacity-50")}>Publish now</span>
+            {/* Two lines tall with email on, so the menu doesn't jump when the count arrives. */}
+            <span className={cn("block text-caption font-normal text-muted-foreground", loadAudience && "min-h-[2lh]")}>
+              {counting ? (
+                <span className="flex h-[1lh] items-center">
+                  <Bone w="85%" h={11} />
+                </span>
+              ) : (
+                sentence
+              )}
+            </span>
           </span>
         </button>
         <button

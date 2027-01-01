@@ -26,6 +26,55 @@ function Calendar({
   buttonVariant?: React.ComponentProps<typeof Button>["variant"]
 }) {
   const defaultClassNames = getDefaultClassNames()
+  // Changed from shadcn's: the same components on every render. New ones would mount the whole
+  // calendar again each time a day is picked, and the focused day would lose the focus.
+  const parts = React.useMemo<
+    NonNullable<React.ComponentProps<typeof DayPicker>["components"]>
+  >(
+    () => ({
+      Root: ({ className, rootRef, ...props }) => {
+        return (
+          <div
+            data-slot="calendar"
+            ref={rootRef}
+            className={cn(className)}
+            {...props}
+          />
+        )
+      },
+      Chevron: ({ className, orientation, ...props }) => {
+        if (orientation === "left") {
+          return (
+            <IconChevronLeft className={cn("size-4", className)} {...props} />
+          )
+        }
+
+        if (orientation === "right") {
+          return (
+            <IconChevronRight className={cn("size-4", className)} {...props} />
+          )
+        }
+
+        return (
+          <IconChevronDown className={cn("size-4", className)} {...props} />
+        )
+      },
+      DayButton: ({ ...props }) => (
+        <CalendarDayButton locale={locale} {...props} />
+      ),
+      WeekNumber: ({ children, ...props }) => {
+        return (
+          <td {...props}>
+            <div className="flex size-(--cell-size) items-center justify-center text-center">
+              {children}
+            </div>
+          </td>
+        )
+      },
+      ...components,
+    }),
+    [locale, components]
+  )
 
   return (
     <DayPicker
@@ -133,48 +182,7 @@ function Calendar({
         hidden: cn("invisible", defaultClassNames.hidden),
         ...classNames,
       }}
-      components={{
-        Root: ({ className, rootRef, ...props }) => {
-          return (
-            <div
-              data-slot="calendar"
-              ref={rootRef}
-              className={cn(className)}
-              {...props}
-            />
-          )
-        },
-        Chevron: ({ className, orientation, ...props }) => {
-          if (orientation === "left") {
-            return (
-              <IconChevronLeft className={cn("size-4", className)} {...props} />
-            )
-          }
-
-          if (orientation === "right") {
-            return (
-              <IconChevronRight className={cn("size-4", className)} {...props} />
-            )
-          }
-
-          return (
-            <IconChevronDown className={cn("size-4", className)} {...props} />
-          )
-        },
-        DayButton: ({ ...props }) => (
-          <CalendarDayButton locale={locale} {...props} />
-        ),
-        WeekNumber: ({ children, ...props }) => {
-          return (
-            <td {...props}>
-              <div className="flex size-(--cell-size) items-center justify-center text-center">
-                {children}
-              </div>
-            </td>
-          )
-        },
-        ...components,
-      }}
+      components={parts}
       {...props}
     />
   )
@@ -196,6 +204,7 @@ function CalendarDayButton({
 
   return (
     <Button
+      ref={ref} // missing in shadcn's: without it the arrow keys never move the focus
       variant="ghost"
       size="icon"
       data-day={day.date.toLocaleDateString(locale?.code)}

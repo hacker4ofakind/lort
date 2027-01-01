@@ -23,6 +23,10 @@ const (
 // recipientCode is x.2.x (mailbox status) and x.3.4 (message too big for the system).
 var recipientCode = regexp.MustCompile(`(?:^|\s)[245]\.(?:2\.\d{1,3}|3\.4)(?:\s|$)`)
 
+// addressCode is an address that doesn't exist or can't get mail. Only an answer to the recipient
+// means that: elsewhere some of these are about the sender.
+var addressCode = regexp.MustCompile(`(?:^|\s)[245]\.1\.(?:1|2|3|6|10)(?:\s|$)`)
+
 func hasAny(s string, words ...string) bool {
 	for _, w := range words {
 		if strings.Contains(s, w) {
@@ -44,7 +48,7 @@ func classify(err error) class {
 	}
 	text := strings.ToLower(e.text)
 	if e.step != stepGreeting && e.step != stepAuth &&
-		(recipientCode.MatchString(text) || hasAny(text, "mailbox", "quota for user", "message size")) {
+		(recipientCode.MatchString(text) || (e.step == stepTo && addressCode.MatchString(text)) || hasAny(text, "mailbox", "quota for user", "message size")) {
 		return classRecipient
 	}
 	quota := hasAny(text, "quota", "daily", "monthly", "sending limit")

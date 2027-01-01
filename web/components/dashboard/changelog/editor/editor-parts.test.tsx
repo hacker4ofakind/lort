@@ -1,17 +1,25 @@
 import { createRef } from "react"
-import { act, render, screen } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import Image from "@tiptap/extension-image"
 import { Markdown } from "@tiptap/markdown"
 import { Editor } from "@tiptap/react"
 import StarterKit from "@tiptap/starter-kit"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
 import { LINK_ERROR, linkAllowed } from "@/components/dashboard/changelog/editor/format-menu"
 import { dropForeignImages, imageProblem } from "@/components/dashboard/changelog/editor/images"
-import { completionLabel, completionTitles, PublishMenu, type PublishMenuProps } from "@/components/dashboard/changelog/editor/publish-menu"
+import {
+  completionLabel,
+  completionTitles,
+  publishedMessage,
+  PublishMenu,
+  publishSentence,
+  type PublishMenuProps,
+} from "@/components/dashboard/changelog/editor/publish-menu"
 import { BLOCKS, filterBlocks, SlashMenu, type SlashMenuHandle } from "@/components/dashboard/changelog/editor/slash-menu"
 import { SlugField } from "@/components/dashboard/changelog/editor/slug-field"
-import type { RequestItem } from "@/lib/api"
+import type { PostAudience, RequestItem } from "@/lib/api"
 
 // cmdk measures its list and scrolls to the active item; jsdom has neither.
 globalThis.ResizeObserver ??= class {
@@ -156,7 +164,9 @@ describe("formatting", () => {
 const req = (id: string, title: string, status: RequestItem["status"]) => ({ id, title, status }) as RequestItem
 
 function renderMenu(over: Partial<PublishMenuProps> = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const props: PublishMenuProps = {
+    postId: "p1",
     slug: "dark-mode",
     state: "draft",
     publishAt: null,
@@ -170,11 +180,84 @@ function renderMenu(over: Partial<PublishMenuProps> = {}) {
     now: () => new Date(2026, 9, 22, 12, 0),
     ...over,
   }
-  render(<PublishMenu {...props} />)
+  render(<PublishMenu {...props} />, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  })
   return props
 }
 
+const nobody: PostAudience = { people: 0, rest: false, emailedAt: null, shipped: 0, shippedIfCompleted: 0 }
+const emailedAt = new Date(new Date().getFullYear(), 9, 21, 12).toISOString()
+
+describe("publishSentence", () => {
+  it.each<[string, Partial<PostAudience>, boolean]>([
+    ["Goes live and emails 412 verified subscribers.", { people: 412, shippedIfCompleted: 3 }, false],
+    ["Goes live and emails 1 verified subscriber.", { people: 1 }, true],
+    ["Goes live and emails 412 verified subscribers, and 3 more about what shipped.", { people: 412, shippedIfCompleted: 3 }, true],
+    ["Goes live and emails 412 verified subscribers, and 2 more about what shipped.", { people: 412, shipped: 2, shippedIfCompleted: 3 }, false],
+    ["Goes live and emails the 300 people who haven't had it yet.", { people: 300, rest: true, emailedAt }, false],
+    ["Goes live and emails the 1 person who hasn't had it yet.", { people: 1, rest: true, emailedAt }, false],
+    ["Goes live and emails the 300 people who haven't had it yet, and 3 more about what shipped.", { people: 300, rest: true, emailedAt, shippedIfCompleted: 3 }, true],
+    ["Goes live and emails 5 people about what shipped.", { rest: true, emailedAt, shippedIfCompleted: 5 }, true],
+    ["Goes live and emails 1 person about what shipped.", { shipped: 1 }, false],
+    ["Goes live. Everyone was already emailed on 21 Oct.", { rest: true, emailedAt, shippedIfCompleted: 5 }, false],
+    ["Goes live on the changelog straight away.", {}, true],
+    ["Goes live on the changelog straight away.", { emailedAt }, false], // over a week ago, and no one to send to
+  ])("%s", (sentence, a, completing) => {
+    expect(publishSentence({ ...nobody, ...a }, completing)).toBe(sentence)
+  })
+})
+
+describe("publishedMessage", () => {
+  it("counts people, and only says when while nothing holds the emails up", () => {
+    expect(publishedMessage({ completed: 0, people: 0 }, false)).toBe("Published. It's live on the changelog.")
+    expect(publishedMessage({ completed: 0, people: 412 }, false)).toBe("Published. 412 people get it by email in a minute.")
+    expect(publishedMessage({ completed: 0, people: 1 }, true)).toBe("Published. 1 person gets it by email.")
+    expect(publishedMessage({ completed: 2, people: 0 }, false)).toBe("Published, and 2 requests marked as completed.")
+    expect(publishedMessage({ completed: 1, people: 1 }, false)).toBe(
+      "Published, and 1 request marked as completed. 1 person gets an email in a minute."
+    )
+    expect(publishedMessage({ completed: 2, people: 61 }, true)).toBe("Published, and 2 requests marked as completed. 61 people get an email.")
+  })
+})
+
 describe("PublishMenu", () => {
+  it("counts first, each time it opens, and can't publish until it has", async () => {
+    let answer: (a: PostAudience) => void = () => {}
+    const loadAudience = vi.fn(() => new Promise<PostAudience>((r) => (answer = r)))
+    const p = renderMenu({ loadAudience })
+    expect(loadAudience).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole("button", { name: "Publish" }))
+    const now = () => screen.getByRole("button", { name: /Publish now/ })
+    expect(now()).toHaveAttribute("aria-disabled", "true")
+    expect(screen.queryByText(/Goes live (on|and)/)).toBeNull()
+    await userEvent.click(now())
+    expect(p.onPublishNow).not.toHaveBeenCalled()
+    await act(async () => answer({ ...nobody, people: 412 }))
+    expect(await screen.findByText("Goes live and emails 412 verified subscribers.")).toBeInTheDocument()
+    expect(now()).not.toHaveAttribute("aria-disabled")
+
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByText(/Publish now/)).toBeNull())
+    await userEvent.click(screen.getByRole("button", { name: "Publish" }))
+    expect(loadAudience).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText(/412/)).toBeNull() // never the old count
+    await act(async () => answer({ ...nobody, people: 1 }))
+    expect(await screen.findByText("Goes live and emails 1 verified subscriber.")).toBeInTheDocument()
+    await userEvent.click(now())
+    expect(p.onPublishNow).toHaveBeenCalledTimes(1)
+  })
+
+  it("can publish without a count when it didn't load", async () => {
+    const p = renderMenu({ loadAudience: () => Promise.reject(new Error("no")) })
+    await userEvent.click(screen.getByRole("button", { name: "Publish" }))
+    expect(await screen.findByText("Goes live and emails your subscribers.")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /Publish now/ }))
+    expect(p.onPublishNow).toHaveBeenCalled()
+  })
+
   it("names the address and publishes now", async () => {
     const p = renderMenu()
     await userEvent.click(screen.getByRole("button", { name: "Publish" }))
@@ -201,6 +284,23 @@ describe("PublishMenu", () => {
     await userEvent.click(screen.getByRole("button", { name: "Schedule for 23 Oct" }))
     const at = (p.onSchedule as ReturnType<typeof vi.fn>).mock.calls[0][0] as Date
     expect([at.getDate(), at.getHours(), at.getMinutes()]).toEqual([23, 9, 0])
+  })
+
+  it("picks a day with the keyboard, and keeps the focus there", async () => {
+    renderMenu()
+    await userEvent.click(screen.getByRole("button", { name: "Publish" }))
+    await userEvent.click(await screen.findByRole("button", { name: /Schedule…/ }))
+    const day = (name: RegExp) => screen.getByRole("button", { name })
+    act(() => day(/^23 October 2026/).focus())
+    await userEvent.keyboard("{Enter}") // the day that is selected already
+    expect(day(/^23 October 2026/)).toHaveFocus()
+    await userEvent.keyboard("{ArrowRight}{ArrowDown}")
+    expect(day(/^31 October 2026/)).toHaveFocus()
+    await userEvent.keyboard("{Enter}")
+    expect(day(/^31 October 2026, selected/)).toHaveFocus()
+    expect(screen.getByRole("button", { name: "Schedule for 31 Oct" })).toBeEnabled()
+    await userEvent.keyboard("{ArrowRight}") // on into the next month
+    expect(day(/^1 November 2026/)).toHaveFocus()
   })
 
   it("steps the time with the arrow keys, wrapping, and refuses an impossible hour", async () => {

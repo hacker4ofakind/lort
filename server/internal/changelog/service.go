@@ -21,11 +21,26 @@ var (
 	ErrPast         = errors.New("Pick a time in the future.")
 )
 
+// Notifier hears what happens to posts, inside the transaction that does it. An error undoes it.
+type Notifier interface {
+	// Published runs when a post goes live. completed are the requests it completed just now, and
+	// people is how many will get an email.
+	Published(tx core.App, post *core.Record, completed []string) (people int, err error)
+	// Unpublished runs when a live post goes back to drafts. stopped is how many emails that cancelled.
+	Unpublished(tx core.App, post *core.Record) (stopped int, err error)
+	// Deleted runs just before a post is deleted.
+	Deleted(tx core.App, post *core.Record) error
+}
+
 // Service holds the changelog's reads and its publish lifecycle. It has no HTTP types, so the
 // API, the cron and later the MCP tools all call it directly.
 type Service struct {
 	App core.App
 	Now func() time.Time
+	// Requests completes the attached requests. It carries its own notifier.
+	Requests *requests.Service
+	// Notifier may be nil: then nobody is told.
+	Notifier Notifier
 	// BaseURL is LORT_URL, for the absolute addresses in link previews.
 	BaseURL string
 	// AppName is the board's name, for link previews.
@@ -38,7 +53,7 @@ type Service struct {
 }
 
 func New(app core.App) *Service {
-	return &Service{App: app, Now: time.Now, AppName: func() string { return "" }}
+	return &Service{App: app, Now: time.Now, Requests: requests.New(app), AppName: func() string { return "" }}
 }
 
 // Page is one page of a list.
@@ -99,10 +114,18 @@ type EditorPost struct {
 	Attached         []requests.Item `json:"attached"`
 }
 
-// PublishResult is a publish, with how many attached requests it marked as completed.
+// PublishResult is a publish, with how many attached requests it marked as completed and how many
+// people will get an email, each counted once.
 type PublishResult struct {
 	Post      TeamPost `json:"post"`
 	Completed int      `json:"completed"`
+	People    int      `json:"people"`
+}
+
+// UnpublishResult is the draft again, with how many emails hadn't gone out and now won't.
+type UnpublishResult struct {
+	TeamPost
+	Stopped int `json:"stopped"`
 }
 
 // FailedPost is a scheduled post that didn't go out.

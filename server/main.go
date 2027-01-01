@@ -112,11 +112,10 @@ func explainBootstrap(err error) error {
 
 // register wires Lort into app: hooks, routes, proxy trust, the web proxy and its supervisor.
 func register(app core.App, cfg config.Config) {
-	svc := requests.New(app)
-	hooks.Register(app, svc)
-	changelog.Bind(app)
 	siteCfg := site.NewCache(app)
+	svc := requests.New(app)
 	posts := changelog.New(app)
+	posts.Requests = svc
 	posts.BaseURL = cfg.URL
 	appName := func() string {
 		c, _ := siteCfg.Get()
@@ -125,6 +124,9 @@ func register(app core.App, cfg config.Config) {
 	posts.AppName = appName
 	queue := jobs.New(app)
 	mailer := mail.NewService(app, queue, cfg.URL, appName)
+	svc.Notifier, posts.Notifier = mailer, mailer
+	hooks.Register(app, svc, mailer)
+	changelog.Bind(app, posts)
 	mail.Bind(app, mailer)
 
 	webURL, err := url.Parse(cfg.WebURL)

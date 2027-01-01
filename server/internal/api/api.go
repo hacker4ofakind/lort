@@ -67,7 +67,7 @@ func Register(se *core.ServeEvent, d Deps) {
 	team.POST("/users/{id}/ban", d.userBan)
 	team.POST("/users/{id}/reset-link", d.userResetLink)
 	registerChangelog(g, team, d)
-	registerEmail(team, d)
+	registerEmail(g, team, d)
 }
 
 // fail maps service errors to HTTP errors. Only messages written for people (refusals and the
@@ -79,7 +79,7 @@ func fail(e *core.RequestEvent, err error) error {
 	switch {
 	case errors.As(err, &apiErr): // raised by a hook, already an HTTP error
 		return apiErr
-	case errors.Is(err, changelog.ErrNotFound):
+	case errors.Is(err, changelog.ErrNotFound), errors.Is(err, mail.ErrBadLink):
 		return e.NotFoundError(err.Error(), nil)
 	case errors.Is(err, changelog.ErrLive), errors.Is(err, changelog.ErrNotScheduled), errors.Is(err, changelog.ErrNotLive):
 		return e.Error(http.StatusConflict, err.Error(), nil)
@@ -316,6 +316,7 @@ func (d Deps) teamMe(e *core.RequestEvent) error {
 	if err != nil {
 		return err
 	}
+	p.Unhide("notify") // it is theirs; this answer doesn't go through the enrich hook
 	return e.JSON(http.StatusOK, map[string]any{"profile": p, "token": token})
 }
 
