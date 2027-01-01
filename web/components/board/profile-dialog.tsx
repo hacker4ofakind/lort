@@ -171,13 +171,15 @@ function Emails({ user }: { user: User }) {
             <label htmlFor={`${title}-${kind}`} className="block text-label">
               {label}
             </label>
-            <span id={`${title}-${kind}-about`} className="mt-0.5 block text-caption font-normal text-muted-foreground">
-              {description}
-            </span>
+            {description && (
+              <span id={`${title}-${kind}-about`} className="mt-0.5 block text-caption font-normal text-muted-foreground">
+                {description}
+              </span>
+            )}
           </div>
           <Switch
             id={`${title}-${kind}`}
-            aria-describedby={`${title}-${kind}-about`}
+            aria-describedby={description ? `${title}-${kind}-about` : undefined}
             checked={flipped[kind] ?? isOn(user.notify, kind)}
             // Not disabled while it saves: that would take the keyboard focus away.
             readOnly={!!saving[kind]}

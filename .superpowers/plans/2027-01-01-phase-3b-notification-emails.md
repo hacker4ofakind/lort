@@ -589,3 +589,7 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 - Showing the team who was told what; `notices` only drives the rules above.
 - Known and left alone: an unpublish leaves the fan-out's `mail.shipped` jobs waiting; a send already on the wire keeps its old retry schedule; a job priority of `math.MaxInt32` or more (nothing uses one) would never be claimed; and a server-side save of a user loaded a moment before (confirming an address, joining the team) can overwrite an unsubscribe. Profile updates and unbans are covered.
 - The older bugs listed in 3A's "Left open".
+
+## Differences after polish
+
+- Your profile (Exact Values): only `It shipped` has a description. `Changelog` and `Replies from the team` are a label and a switch. `NOTIFY_KINDS[].description` is optional.

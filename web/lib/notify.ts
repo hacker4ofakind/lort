@@ -2,10 +2,10 @@
 
 export type NotifyKind = "shipped" | "changelog" | "replies"
 
-export const NOTIFY_KINDS: { kind: NotifyKind; label: string; description: string }[] = [
+export const NOTIFY_KINDS: { kind: NotifyKind; label: string; description?: string }[] = [
   { kind: "shipped", label: "It shipped", description: "When something you suggested or voted for is done." },
-  { kind: "changelog", label: "Changelog", description: "New posts about what the team shipped." },
-  { kind: "replies", label: "Replies from the team", description: "When the team answers an idea you suggested or commented on." },
+  { kind: "changelog", label: "Changelog" },
+  { kind: "replies", label: "Replies from the team" },
 ]
 
 /** Whether someone gets a kind of email. Like on the server, only an explicit false is off. */

@@ -270,6 +270,9 @@ describe("Your profile", () => {
     const toggle = (name: string) => screen.getByRole("switch", { name })
     await waitFor(() => expect(toggle("Replies from the team")).not.toBeChecked())
     expect(toggle("It shipped")).toBeChecked()
+    expect(toggle("It shipped")).toHaveAccessibleDescription("When something you suggested or voted for is done.")
+    expect(toggle("Changelog")).not.toHaveAccessibleDescription()
+    expect(toggle("Replies from the team")).not.toHaveAccessibleDescription()
     expect(toggle("Changelog")).toBeChecked()
 
     await userEvent.type(screen.getByLabelText("Name"), " B")
