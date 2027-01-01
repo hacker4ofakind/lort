@@ -24,17 +24,18 @@ This is plan 2 of Phase 3. Plan 1 (`2026-12-30-phase-3a-email-foundation.md`) is
 ## File Map
 
 **Server**
-- `internal/schema/schema.go`: `users.unsubscribeToken` index and backfill, `users.notify` hidden, the `notices` collection, `changelogs.completedRequests`, `jobs.ownFault`, `settings.emailDayLimit` and `emailDayLimitAt`.
-- `internal/jobs/queue.go`: `CancelPrefix`, `Hold`, `Limit.OwnFault`; `cleanup.go`: one pass instead of one per row.
+- `internal/schema/schema.go`: `users.unsubscribeToken` index and backfill, `users.notify` hidden, the `notices` collection, `changelogs.completedRequests`, `jobs.ownFault`, `settings.emailDayLimit`, `emailDayLimitAt` and `emailAccountAt`.
+- `internal/jobs/queue.go`: `CancelPrefix`, `HasNewer`, `Hold`, `Limit.OwnFault`, exported `Expired`; `cleanup.go`: one pass instead of one per row.
 - `internal/mail/audience.go` (create, + test): who gets what, and the counts.
 - `internal/mail/notices.go` (create, + test): who was told what, who is still owed it.
-- `internal/mail/notify.go` (create, + test): the notifier methods, the fan-out, the late announcement and the three send handlers.
+- `internal/mail/notify.go` (create, + test): the notifier methods, the fan-out and the late announcement.
+- `internal/mail/prepare.go` (create): the three send handlers' checks.
 - `internal/mail/markdown.go` (create, + test): a post's markdown as email HTML and as text.
 - `internal/mail/unsubscribe.go` (create, + test): tokens, kinds, switching off.
 - `internal/mail/reserve.go` (create, + test): the learned daily limit.
 - `internal/mail/{render,message,send,settings,classify,hooks}.go`, `templates/`: modify.
 - `internal/requests/service.go`: `Notifier`, called from `changeStatus`, `UndoComplete` and `Merge`; the cause of a completion; `With(tx)`; `Change.People`.
-- `internal/changelog/{service,lifecycle,hooks}.go`: `Notifier`, called from `publish`, `Unpublish` and the delete hook; `PublishResult.People`.
+- `internal/changelog/{service,lifecycle,hooks,excerpt}.go`: `Notifier`, called from `publish`, `Unpublish` and the delete hook; `PublishResult.People`; `NewMarkdown`, the shared parser setup.
 - `internal/hooks/hooks.go`: the reply email on `onCommentCreate`, and the profile's email switches.
 - `internal/api/{email,changelog,api}.go`: unsubscribe and audience routes.
 - `internal/web/web.go`: two more paths in `holdsToken`.
@@ -42,11 +43,12 @@ This is plan 2 of Phase 3. Plan 1 (`2026-12-30-phase-3a-email-foundation.md`) is
 - `main.go`: wiring.
 
 **Web**
+- `components/ui/{calendar,dialog}.tsx`: keyboard and focus-ring fixes (see Web).
 - `lib/api.ts`, `lib/query.ts`, `lib/auth.ts` (`User.notify`), `lib/notify.ts` (create: kinds, labels, defaults).
 - `app/(board)/unsubscribe/page.tsx` (create, + test).
 - `components/board/`: `public-request.tsx`, `profile-dialog.tsx`, `check-inbox.tsx`, `auth-form.tsx`, `changelog/changelog-list.tsx`.
 - `components/dashboard/`: `use-triage.ts`, `roadmap/use-roadmap-move.ts`, `settings/email-section.tsx`, `changelog/posts-page.tsx`, `changelog/editor/publish-menu.tsx`, `changelog/editor/editor-page.tsx`.
-- `e2e/notifications.spec.ts` (create), `e2e/helpers.ts`, `e2e/mail-sink.mjs`, `e2e/a11y.spec.ts`.
+- `e2e/notifications.spec.ts` (create), `e2e/changelog.spec.ts`, `e2e/helpers.ts`, `e2e/mail-sink.mjs`, `e2e/a11y.spec.ts`.
 
 **Other:** `design/canvas/*` and the live canvas, `README.md`.
 
@@ -63,6 +65,7 @@ This is plan 2 of Phase 3. Plan 1 (`2026-12-30-phase-3a-email-foundation.md`) is
 **Who was told what: `notices`** (owner's decision: kept apart from the job queue)
 - Fields: `user` (relation, cascade delete), `kind` (`request` or `post`), `subject` (that record's id, as text), `job` (the job id that carries it, as text), `sentAt` (empty until the email was accepted), `created`, `updated`. All rules nil. Unique index on `(user, kind, subject)`; indexes on `(kind, subject)` and `(job)`.
 - **Queueing an email writes its notices in the same transaction:** one per request it will name, plus one for the post. An existing row is reused: new `job`, `sentAt` emptied. Replies don't need any.
+- **Leaving Completed deletes the request's unsent notices** (`dropWaiting`), so waiting emails stop naming it and the next completion queues its own. A notice whose job is running is kept, so an email already on the wire is still recorded as sent.
 - **After a successful send the handler sets `sentAt`** on the notices for what that email really named. Nothing else ever marks a notice, so a cancelled, skipped, expired or failed email leaves its notices unsent without any clean-up.
 - A notice is **on its way** when `sentAt` is empty and its job is queued or running (join on `jobs.id`). It is **owed** when `sentAt` is empty and its job isn't, or is gone.
 - **Told about a request** means on its way, or sent after the request last became Completed, or sent in the last 7 days. So reopening and completing again within a week tells nobody twice, whichever email told them first, and a later completion does.
@@ -83,17 +86,18 @@ This is plan 2 of Phase 3. Plan 1 (`2026-12-30-phase-3a-email-foundation.md`) is
 - The fan-out runs in **its own lane, `notify`**. In the `email` lane it would wait behind a limit pause, and its success would count as a sent email and clear `broken`. `TurnOff` must cancel both lanes, and the fan-out checks `On()` again inside its transaction.
 - The fan-out uses the emails' `backoff`. A handler without one fails for good on its first error. A final failure in the `notify` lane also makes `broken` true, or a post could reach nobody while Settings looks healthy; `recovered()` records a success in both lanes.
 - The fan-out queues people in random order. In database order the newest accounts would always be last, and would be the ones who miss out when a limit holds things up.
-- **The fan-out is one transaction that leaves the post in a state where running it again does nothing**, because delivery is at least once. It reads the post, queues the emails with their notices and sets `lastEmailedAt`. After a crash the second run finds everyone told.
+- **The fan-out is one transaction that leaves the post in a state where running it again does nothing**, because delivery is at least once. It reads the post, queues the emails with their notices and sets `lastEmailedAt`. After a crash the second run finds everyone told. A `notify` job does nothing when a newer one with its key is queued (`jobs.Queue.HasNewer` goes by the order jobs were added, so an older job back for a retry doesn't make its replacement skip), and `notify.completed` does nothing while its post is published.
 - `changelogs.completedRequests` (JSON list of ids) holds the requests this post completed. `publish` adds to it, and it is never emptied by sending: whom to tell is that list minus who was told. So unpublishing within the minute, attaching one more request and publishing again tells everyone once, about all of them. Ignore ids whose request isn't Completed any more.
 - **Only requests still attached are "in this update".** The fan-out announces the ones detached meanwhile with `mail.shipped`, and a changelog email drops ids its post no longer lists when it sends.
 - Write `lastEmailedAt` and `completedRequests` with a column update on `tx`, not through the record. They aren't edits, so they must not touch `revision`, `updated` or the live-post checks.
-- The post is **due** when `lastEmailedAt` is empty or at least 7 days old. Then it goes to every subscriber not told about it, and `lastEmailedAt` becomes now. Otherwise it goes only to those still owed it, and `lastEmailedAt` stays. In the fan-out, each person gets at most one email. "Untold requests" are ones from `completedRequests` that they wrote or voted for, weren't told about, and want to hear about:
+- The post is **due** when `lastEmailedAt` is empty or at least 7 days old. Then it goes to every subscriber not told about it, and `lastEmailedAt` becomes now, but only if the run queued at least one post email. Otherwise it goes only to those still owed it, and `lastEmailedAt` stays. In the fan-out, each person gets at most one email. "Untold requests" are ones from `completedRequests` that they wrote or voted for, weren't told about, and want to hear about:
 
 | Person | Gets the post | Doesn't get the post |
 |---|---|---|
 | has untold requests | `mail.changelog` with those requests first | `mail.shipped` listing them |
 | has none | `mail.changelog` | nothing |
 
+- One case gives a person two emails from one publish: they get the post and also wanted a request detached since the post completed it. Detached requests are announced with `mail.shipped`, never as part of the update, so that one goes out on its own. The toast counts the person once.
 - Keys: `changelog:<post>:<user>` and `shipped:<post>:<user>`. Turning `shipped` off leaves the plain post; turning `changelog` off leaves the shipped email.
 - **Unpublishing after the emails have started** cancels the ones not sent yet (`CancelPrefix("changelog:<post>:")`), since their link would be dead. On a free plan 400 emails take days, so this is common. Those people are then owed the post, so **publishing again within 7 days sends the rest**. Nobody gets it twice, and a typo fix doesn't cost most people their email. People who signed up in between don't get it.
 - Unpublishing leaves `mail.shipped` jobs alone once queued, because those requests stay Completed.
@@ -108,6 +112,7 @@ This is plan 2 of Phase 3. Plan 1 (`2026-12-30-phase-3a-email-foundation.md`) is
 
 **Sending**
 - **Check again before every send**, and end as `jobs.Skip` if it no longer holds: email on, person still in the audience, request still Completed and openable, post still published, comment still there and not internal. For a list of requests, drop the ones that fail; skip the email only when none is left. A changelog email whose requests all fail still goes out as the plain post.
+- A `mail.changelog` job whose person has since switched the changelog off goes out as the shipped email when they still want requests it carried (`mailTo.as`). The post's notice stays unsent.
 - Priorities: reply 10, shipped 11, changelog 12. A reply can't wait five days behind a changelog. Everything expires after **14 days** (owner's decision), about 1,260 emails on Resend's free plan. That is longer than the 7 days between rounds, but publishing again needs an unpublish first, which cancels what is left of the old round. Retries use the existing `backoff`.
 - **An expired notification is a lost email, so show it:** `GET /api/lort/email` counts the ones that expired in the last 7 days, and Settings says so.
 - `Message-ID` for notifications is `<job id@domain>`, so a duplicate after a crash is recognisable as the same message.
@@ -122,6 +127,9 @@ This is plan 2 of Phase 3. Plan 1 (`2026-12-30-phase-3a-email-foundation.md`) is
 - Count sent emails from `jobs` (`done`, empty `lastError`, `mail.%`, updated within the window), so a restart doesn't forget them. Store the number in `settings.emailDayLimit` and the time in `emailDayLimitAt`, for the same reason.
 - **Learn only from a daily limit.** A monthly limit hit after 12 emails would otherwise hold a board at 2 a day. Learn when the reply says `daily`, `per day` or `24 hour`, or when the provider is Resend and the reply doesn't say `month`. Ignore fewer than 20 emails in the window. **Only when `classify` itself says `limit`**: `steer` also turns the third "too many requests" in a row into a limit, and that says nothing about the day.
 - While a learned number is still valid, a lower one doesn't replace it: the owner's app may share the account and use up most of one day.
+- Emails sent through another account don't count: a save that changes the server, port, username or key sets `settings.emailAccountAt`, and the window starts no earlier. Sends aren't tagged with an account; with one email worker at most one in flight can be miscounted.
+- A save of the email settings is recorded in the queue as `check`, not `mail.test`, since no email goes out and the count reads `mail.%` rows.
+- Resend's day applies whenever the host is `smtp.resend.com`, also when set up as Other SMTP.
 - Store the number and the time with a column update when the number changes **or the stored one has expired**. The limit is usually the same number again, so comparing numbers alone would leave it expired forever. Saving the whole settings record could overwrite a branding edit made at the same moment.
 - **The number expires after 7 days**, or an owner who upgrades their plan stays capped for good. Saving the email settings or turning email off clears it at once. **A successful test clears it only when the window already held at least that many emails before it**, which proves the limit went up. A test that passes below the line proves nothing, and clearing then would let notifications use up what is kept for password resets. So `recovered()`, which both share, has to know which of the two called it.
 - The hold belongs in the queue: a handler returns `jobs.Hold{Until, From: 10}`, the job goes back with no attempt used, and `claim` skips jobs with priority ≥ `From` until then. Requeueing 400 jobs one at a time would be 400 writes and would lose their order. It lives in memory; after a restart the first notification sets it again.
@@ -133,6 +141,7 @@ This is plan 2 of Phase 3. Plan 1 (`2026-12-30-phase-3a-email-foundation.md`) is
 - The one-click POST has the form body `List-Unsubscribe=One-Click`, no cookies and no JSON. Read `token` and `kind` from the query string only, and answer 200 directly, never with a redirect.
 - Add `/unsubscribe` and `/api/lort/unsubscribe` to `holdsToken`. The API route doesn't pass through `secure()`, so set `Referrer-Policy: no-referrer` on its redirect itself.
 - Re-read the user inside the transaction before changing `notify`, and change only the kinds asked for.
+- PocketBase saves every column, so any profile update reads `notify` again, with or without `emails`, and one that holds `emails` applies only the fields it changed to a record read inside the transaction. Saving a name can't undo an unsubscribe.
 - **`users` records are public** (`ListRule ""`), and hiding `notify` only from the output isn't enough: anyone could still filter the list by it, directly or as `author.notify`. Mark the field **Hidden**, also on existing boards (`add()` skips fields that exist), and `Unhide` it in an `OnRecordEnrich("users")` hook for its owner. Sign-in, `auth-refresh` and the person's own update run that hook. `GET /api/lort/team/me` doesn't, so unhide it there too.
 - **PocketBase silently drops Hidden fields from a person's own update**, so the profile sends its switches as `emails`, a key that isn't a field (like `onBehalf`). An `OnRecordUpdateRequest("users")` hook checks that each is a boolean, re-reads the person in a transaction and changes only the kinds sent. Merging on the server also means a switch saved here can't undo an unsubscribe made on another device a moment ago.
 
@@ -146,10 +155,13 @@ This is plan 2 of Phase 3. Plan 1 (`2026-12-30-phase-3a-email-foundation.md`) is
 
 **Web**
 - **The saved user is stale after unsubscribing on another device.** Refresh it when Your profile opens, so the switches show the truth.
-- **Each switch saves when it's flipped**, like the switches in Settings: it moves at once, sends only its own kind, and goes back with a message if that fails. It can't be flipped again while it's saving. Name and picture keep the Save button, and a switch must not save or reset what is typed there.
+- **Each switch saves when it's flipped**, like the switches in Settings: it moves at once, sends only its own kind, and goes back with a message if that fails. It is read-only, not disabled, while it's saving, so focus stays. Success shows `✓ Saved` beside the `Emails` heading, because a toast covered the switches on a phone. Name and picture keep the Save button, and a switch must not save or reset what is typed there.
 - `completionToast` is the one place for the count. Both callers pass the server's `StatusChange`.
-- **The publish menu must never understate what will be sent.** It asks the server (`/audience`) each time it opens. With email on, show a skeleton line of the same height and keep Publish now off until the answer arrives; if it fails, show the sentence without a count and allow publishing.
+- **The publish menu must never understate what will be sent.** It saves pending edits and then asks the server (`/audience`) each time it opens. With email on, show a skeleton line of the same height and keep Publish now off (`aria-disabled`, so focus stays) until the answer arrives; if it fails, show the sentence without a count and allow publishing.
 - **People open these links signed out, on a phone.** An author's hidden request then says "That idea isn't here" with no way in. When the request is a 404 and nobody is signed in, `public-request.tsx` offers Sign in, and loads the request again afterwards.
+- **Editor header:** the save state has a width of its own, so Publish and its open menu don't move when it changes. The header is a container: from 920px of its own width it is one row, below that two (back link and Publish; save state, Preview and "…") with the address underneath.
+- The publish menu is at most as tall as the space on its side of the button and scrolls inside itself. It and `DialogContent` have scroll padding so focus rings show whole.
+- **`components/ui/calendar.tsx` is fixed by hand:** shadcn's current file never gives the day button its `ref` and mounts the calendar again on every pick, so arrow keys do nothing and focus is lost. Re-adding it with the CLI brings both back.
 
 ## Exact Values
 
@@ -160,8 +172,8 @@ This is plan 2 of Phase 3. Plan 1 (`2026-12-30-phase-3a-email-foundation.md`) is
 **API**
 - `POST /api/lort/unsubscribe?token=&kind=` → 200 `{}`; unknown token 404; unknown kind 400. No sign-in.
 - `GET` on the same address → 303 to `/unsubscribe?token=&kind=`.
-- `GET /api/lort/changelogs/{id}/audience` (superuser) → `{people, rest, emailedAt, shipped, shippedIfCompleted}`: how many get this post if it is published now; `rest` is true when they are the ones left over from an earlier round; `emailedAt` is `lastEmailedAt` or null. `shipped` is how many more people get only a shipped email, and `shippedIfCompleted` the same with the completion box ticked. With email off everything is 0, false or null.
-- `POST …/status` and `…/roadmap` answers gain `people`. `POST …/publish` gains `people`: everyone who will get an email, each counted once. `POST …/unpublish` gains `stopped`, the emails it cancelled. `PATCH` on one's own user accepts `emails: {shipped?, changelog?, replies?}`.
+- `GET /api/lort/changelogs/{id}/audience` (superuser) → `{people, rest, emailedAt, shipped, shippedIfCompleted}`: how many get this post if it is published now; `rest` is true whenever the post is within its 7 days, also when nobody is left over (the menu needs that for the "already emailed" sentence); `emailedAt` is `lastEmailedAt` or null. `shipped` is how many more people get only a shipped email, and `shippedIfCompleted` the same with the completion box ticked. With email off everything is 0, false or null.
+- `POST …/status` and `…/roadmap` answers gain `people`. `POST …/publish` gains `people`: everyone who will get an email, each counted once. `POST …/unpublish` gains `stopped`, the queued emails it cancelled (0 before the fan-out has run). `PATCH` on one's own user accepts `emails: {shipped?, changelog?, replies?}`.
 - `GET /api/lort/email` gains `subscribers`, `resumesAt` (null unless held), `expired`, and `paused` may be `"reserve"`.
 
 **Headers on the three notification emails:** `List-Unsubscribe: <LORT_URL/api/lort/unsubscribe?token=…&kind=…>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`. Account emails have neither.
@@ -193,10 +205,10 @@ A reply by someone without a name uses `The team replied to …`.
 | all | `Stop all emails?` | |
 
 - Buttons: `Stop these emails` (primary; `Stop all emails` for `all`), and for the three kinds a secondary `Stop all emails`.
-- Done: `You're unsubscribed` / `You won't get <what it names> from the <App> feedback board any more.` For all: `You won't get any more emails from the <App> feedback board, except ones you ask for, like a password reset.` Then `Changed your mind? Turn them back on in Your profile.` and `Back to the board`.
+- Done: `You're unsubscribed` / `You won't get <what it names> from the <App> feedback board any more.` For all: `You won't get any more emails from the <App> feedback board, except ones you ask for, like a password reset.` Then `Changed your mind? Turn them back on in Your profile.` and `Back to the board`. With email off, the sentences about Your profile are left out.
 - Bad link, and at once when the token is missing or the kind isn't one of the four: `This link doesn't work` / `Sign in and choose your emails in Your profile.`
 
-**Your profile**, a group `Emails` (each switch saves by itself, toast `Saved.`): `It shipped` / `When something you suggested or voted for is done.`; `Changelog` / `New posts about what the team shipped.`; `Replies from the team` / `When the team answers an idea you suggested or commented on.` While the address isn't confirmed, the existing row adds `You'll get these once it is.`
+**Your profile**, a group `Emails` (each switch saves by itself, `✓ Saved` beside the heading; a failure is a toast): `It shipped` / `When something you suggested or voted for is done.`; `Changelog` / `New posts about what the team shipped.`; `Replies from the team` / `When the team answers an idea you suggested or commented on.` While the address isn't confirmed, the existing row adds `You'll get these once it is.`
 
 **Other copy** (only when email is on, unless noted)
 - Completion toast: `Marked as completed · 61 people will be notified` (`1 person`; nothing added for 0). From the roadmap: `Marked “<Title>” as completed · 17 people will be notified`.
@@ -216,7 +228,7 @@ A reply by someone without a name uses `The team replied to …`.
 - Dashboard changelog, no posts: `Verified users get an email when you publish.` The header above it already says `Tell people what you shipped.`; `D-Changelog` should match.
 - Settings lede (always): `Account confirmations, password resets, “it shipped” emails, changelog emails and replies from your team.` Row: `Sending as <address> · 412 verified subscribers` (`1 verified subscriber`).
 - Settings, held: `<N> emails are waiting. More go out from <02 Jan, 02:00>. Lort keeps the rest of your provider's daily limit for password resets and sign-ups.` The time is local (`dateTime()`).
-- Settings, when `expired` is above 0: `<N> emails couldn't go out within 14 days and were dropped. A bigger plan at your provider sends more a day.` (`1 email … was dropped`) The held line isn't a failure, so it has no warning icon; this one has.
+- Settings, when `expired` is above 0: `<N> emails couldn't go out within 14 days and were dropped. A bigger plan at your provider sends more a day.` (`1 email … was dropped`) The held line isn't a failure, so it has no warning icon; this one has. With one email held it reads `1 email is waiting. It goes out from …`.
 - Wizard: `Send emails? (confirming accounts, password resets, news about ideas)`.
 
 ## Tasks
@@ -227,6 +239,7 @@ A reply by someone without a name uses `The team replied to …`.
 ```go
 // jobs
 func (q *Queue) CancelPrefix(app core.App, prefix string) (int, error)                         // queued only
+// also: Queue.HasNewer (a queued job with the same key added after this one) and exported Expired
 type Hold struct { Until time.Time; From int; Reason string }                                  // an error a handler returns
 // Limit gains OwnFault bool; LaneStatus gains HeldUntil time.Time and HoldReason string
 
@@ -301,7 +314,10 @@ type Notifier interface {
 }
 // mail
 func (s *Service) Replied(tx core.App, comment, request, author *core.Record) error
-func (s *Service) PostAudience(postID string) (Audience, error) // the /audience answer
+func (s *Service) PostAudience(postID, actor string) (Audience, error) // the /audience answer; whoever completes isn't counted
+// changelog.Bind(app, svc) takes the service (nil in tests) so the delete hook reaches its notifier;
+// changelog.Service.Requests completes attached requests; Unpublish returns UnpublishResult (TeamPost + stopped).
+// hooks.Register(app, svc, notifier) takes a small Notifier with Replied; nil means no emails.
 ```
 **Build:**
 - `Service.Notifier` fields, set in `main.go` after both services exist. `mail` may import `requests` and `changelog`; never the other way.
@@ -391,12 +407,12 @@ func (s *Service) PostAudience(postID string) (Audience, error) // the /audience
 **Files:** `web/e2e/*`, `design/canvas/*`, `README.md`
 **Build:**
 - `mail-sink.mjs` also returns each message's headers.
-- **Don't wait out the minute in tests, and don't add a switch for it to the server.** A helper moves queued jobs' `runAt` to now through the superuser record API on `jobs`.
+- **Don't wait out the minute in tests, and don't add a switch for it to the server.** A helper moves queued jobs' `runAt` to now through the superuser record API on `jobs`. `seedPerson` makes people already confirmed, so a late confirmation email can't add to a test's count.
 - `notifications.spec.ts` turns email on and off again like `email.spec.ts`. Specs share one server, so they must not overlap.
 - Designs, on the live canvas and in `design/canvas/`: `P-Email` (the three emails, and a changelog one with shipped requests), a new `P-Profile` (the switches, and unconfirmed), a new `P-Unsubscribe` (ask, done, bad link), `D-Settings-Email` (lede, subscribers, held), `D-Changelog-Editor` (the publish sentences). `P-Auth`, `P-Changelog`, `D-Changelog`, `D-Roadmap` and `D-Settings` already show 3B; make them match the exact copy above. Add the new files to `design/canvas/README.md`.
 - README: what email covers, the reserve, and the status paragraph at the end.
 
-**Tests (behaviours):** complete → voter's email → unsubscribe page → the next completion sends them nothing; Undo sends nothing; publish with an attached request → one combined email, with both headers; a team reply → email; axe and no sideways scrolling on `/unsubscribe`, Your profile and the publish menu, in both themes.
+**Tests (behaviours):** complete → voter's email → unsubscribe page → the next completion sends them nothing; Undo sends nothing; publish with an attached request → one combined email, with both headers; a team reply → email; axe and no sideways scrolling on `/unsubscribe`, Your profile and the publish menu, in both themes; the phone publish menu stays put, scrolls and works by keyboard with whole focus rings; the editor's header keeps its buttons in place from 360 to 1280px with the sidebar open and closed (in `changelog.spec.ts`, where email is off).
 **Done when:** `pnpm e2e` passes locally and all CI jobs pass.
 
 - [x] Task 7 complete
@@ -499,7 +515,7 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 
 #### MV-17: A stale profile doesn't undo an unsubscribe
 - **Steps:** keep Ben's board open. In another browser unsubscribe him from replies with an emailed link. In the first window open Your profile. With it open, unsubscribe him from shipped emails in the other browser too. Then switch Changelog off in the first window and close the dialog with Escape, without saving.
-- **Expected:** the replies switch already shows off when the dialog opens. After reloading, all three are off.
+- **Expected:** the replies switch already shows off when the dialog opens. `✓ Saved` appears beside `Emails` after the flip. After reloading, all three are off.
 - **Method:** Browser
 
 #### MV-18: Unconfirmed people
@@ -550,7 +566,7 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 
 #### MV-26: Keyboard, phone and both themes
 - **Steps:** go through Your profile, `/unsubscribe` and the publish menu with the keyboard only, at 375x600, in light and dark.
-- **Expected:** focus is always visible and follows each new heading, switches say their name and state, nothing overflows, every button can be reached, axe reports no violations.
+- **Expected:** focus is always visible and follows each new heading, switches say their name and state, nothing overflows, every button can be reached, calendar days can be picked with the arrow keys, axe reports no violations. Also check the editor's header at 375, 768 and 1280px: no button moves when `Saved` appears.
 - **Method:** Browser
 
 #### MV-27: Every existing page still works
@@ -572,63 +588,3 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 - Resend's real wording at its limit (3A's MV-24) is still unconfirmed. If the log ever shows one that `limit` or the daily rule misses, add it.
 - Showing the team who was told what; `notices` only drives the rules above.
 - The older bugs listed in 3A's "Left open".
-
-## Differences in execution
-
-**Interfaces**
-- `mail.PostAudience(postID, actor)` takes the publishing admin as well, because the count leaves out whoever completes a request (Task 3).
-- `changelog.Bind(app, svc)` takes the service (nil in tests), so the delete hook can reach its notifier. `changelog.Service.Requests` is the requests service that completes attached requests. `changelog.Unpublish` returns `UnpublishResult` (a `TeamPost` with `stopped`).
-- `hooks.Register(app, svc, notifier)` takes a small `Notifier` with `Replied`; nil means no emails. `jobs.Expired` is exported.
-- `changelog.NewMarkdown(opts…)` is the shared parser setup.
-- The three send handlers' checks are in `mail/prepare.go`; `mail/notify.go` has the notifiers and the fan-out.
-
-**Behaviour**
-- **One person can get two emails from one publish, in one case:** they get the post and also wanted a request that was detached since it was completed. The plan asks for one email per person, and for detached requests to be announced with `mail.shipped` and never as part of the update. Both can't hold here, so the detached one goes out on its own. The toast still counts the person once.
-- `stopped` counts queued emails only. Unpublishing before the fan-out has run answers 0, so no toast shows then.
-- `rest` in `/audience` is true whenever the post is within its 7 days, also when nobody is left over. The menu needs that to choose the "already emailed" sentence.
-- A save of the email settings is recorded in the queue as `check`, not `mail.test`: no email goes out, and the daily count reads `mail.%` rows.
-- Resend's day applies whenever the host is `smtp.resend.com`, also when it was set up as Other SMTP.
-- A profile update always reads `notify` again, with or without `emails`: PocketBase saves every column, so saving a name could undo an unsubscribe.
-- With email off, the unsubscribe page leaves out the two sentences about Your profile, which has no switches then.
-- Held, one email: `1 email is waiting. It goes out from …`.
-- Publish now uses `aria-disabled` while it counts, and a profile switch is read-only while it saves. Disabling them would move the keyboard focus.
-- Opening the publish menu saves pending edits first, so a request attached a moment ago is counted.
-
-**Checks**
-- Playwright's Chromium for this version (`chromium_headless_shell-1260`) isn't installed on this machine. The suite ran with the installed 1259 through a temporary config that isn't committed. `pnpm exec playwright install chromium` makes plain `pnpm e2e` work again.
-
-## Differences after verification
-
-**Behaviour** (round one passed every check; these are its notes on small phone screens)
-- Your profile (Exact Values): a flipped switch no longer shows the toast `Saved.`, which covered the Replies switch. `✓ Saved` appears beside the `Emails` heading instead. A failure is still a toast.
-- Post editor: the save state has a width of its own, so the Publish button and its open menu no longer move when `Saved` appears. The header is a container: from 920px of its own width it is one row, and below that two (back link and Publish; save state, Preview and "…") with the address underneath. A scheduled post's long button and `Back to editing` fit that too, from 360px.
-- The calendar works by keyboard (`web/components/ui/calendar.tsx`). This was older than the phase, and shadcn's current calendar has the same two faults: the day button never got its `ref`, so arrow keys moved nothing, and the inline `components` mounted the calendar again on every pick, which dropped the focus. Updating it from the CLI would bring both back.
-- `DialogContent` and the publish menu have scroll padding, so a control that Tab scrolls to shows its whole focus ring.
-- The publish menu is at most as tall as the space on its side of the button, and scrolls inside itself.
-
-**Tests**
-- `seedPerson` in `web/e2e/helpers.ts` makes people already confirmed. It used to confirm them just after sign-up, which raced the confirmation email: now and then a test found one email too many. The app was right.
-- New end-to-end tests: the phone publish menu stays put, scrolls, and works by keyboard with whole focus rings (`expectWholeFocusRing` in the helpers); and the editor's header keeps its buttons in place from 360 to 1280px, with the sidebar open and closed (in `changelog.spec.ts`, where email is off). The unsubscribe test also flips two switches in a row at 375x600.
-
-**Designs**
-- The changed boards were rendered with the canvas's own runtime. Fixed: full-width buttons on `P-Auth` and `P-Unsubscribe`, the empty state's width on `D-Changelog`, and the order, rows and cut-off frame of `D-Settings-Email`. `P-Profile` and `D-Changelog-Editor` show the changes above. The canvas has the same files.
-
-**Checks**
-- `chromium_headless_shell-1260` is installed now, so plain `pnpm e2e` works and the temporary config under `Differences in execution` isn't needed.
-
-## Differences after review rounds
-
-**Round 1**
-- Notices (Key Decisions, "Who was told what"): leaving Completed now deletes the request's unsent notices (`dropWaiting` in `notices.go`), so emails still waiting stop naming it and the next completion queues its own.
-- Changelog: a fan-out that queues no post email leaves `lastEmailedAt` alone. A `notify` job does nothing when a newer one with its key is queued (`jobs.Queue.HasQueued`), and `notify.completed` does nothing while its post is published.
-- Sending: a `mail.changelog` job whose person has switched the changelog off goes out as the shipped email when they still want requests it carried (`mailTo.as`). The post's notice stays unsent.
-- Reserve: new field `settings.emailAccountAt`, set when a save changes the server, username or key. Emails sent before it don't count toward the daily limit.
-- Profile: an update that holds only `emails` saves a record read inside the transaction.
-
-**Round 2**
-- Notices: a notice whose job is running when its request leaves Completed is kept, so an email on the wire is still recorded as sent.
-- Superseding: `jobs.Queue.HasNewer` replaces `HasQueued` and goes by the order jobs were added, so an older job back for a retry doesn't make its replacement skip.
-- Profile: any update that holds `emails` now applies only the fields it changed to a record read inside the transaction.
-- Reserve: a change of port also counts as another account.
-- Not changed: `lastEmailedAt` is still set by the fan-out, not by the first accepted email. It matters only if every recipient opts out before delivery and someone new verifies before a republish.
-- Not changed: sends aren't tagged with the account they used. There is one email worker, so at most one email in flight can count toward a newly saved account, far below the 20 needed to learn a limit.
