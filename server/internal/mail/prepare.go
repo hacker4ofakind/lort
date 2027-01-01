@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/hacker4ofakind/lort/server/internal/changelog"
@@ -99,11 +98,7 @@ func (s *Service) prepareShipped(j jobs.Job, p payload) (mailTo, error) {
 	if len(m.requests) == 0 {
 		return m, errNothing
 	}
-	m.sent = func() error {
-		return s.app.RunInTransaction(func(tx core.App) error {
-			return markRequestsSent(tx, j.ID, p.User, ids(m.requests), s.q.Now())
-		})
-	}
+	m.sent = func() error { return markSent(s.app, j.ID, aboutRequest, ids(m.requests), s.q.Now()) }
 	return m, nil
 }
 
@@ -148,22 +143,7 @@ func (s *Service) prepareChangelog(j jobs.Job, p payload) (mailTo, error) {
 	}
 	m.sent = func() error {
 		now := s.q.Now()
-		return s.app.RunInTransaction(func(tx core.App) error {
-			if err := markSent(tx, j.ID, aboutPost, []string{r.Id}, now); err != nil {
-				return err
-			}
-			if err := markRequestsSent(tx, j.ID, p.User, ids(m.requests), now); err != nil {
-				return err
-			}
-			if p.RoundAt == "" {
-				return nil
-			}
-			// Only the first accepted changelog email starts the round. A late send from an
-			// older round can't move the date, nor can a shipped-only email.
-			_, err := tx.NonconcurrentDB().Update("changelogs", dbx.Params{"lastEmailedAt": stamp(now)}, dbx.And(
-				dbx.HashExp{"id": r.Id}, dbx.NewExp("lastEmailedAt < {:round}", dbx.Params{"round": p.RoundAt}))).Execute()
-			return err
-		})
+		return errors.Join(markSent(s.app, j.ID, aboutPost, []string{r.Id}, now), markSent(s.app, j.ID, aboutRequest, ids(m.requests), now))
 	}
 	return m, nil
 }

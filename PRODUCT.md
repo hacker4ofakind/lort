@@ -29,14 +29,13 @@ Everything UserJot charges for, free and self-hosted. Plus what UserJot doesn't 
 - Self-hosted on a VPS or any Docker host with volumes; not Vercel/Netlify.
 - The public board lives on the owner's subdomain and should feel like part of the owner's product: app name, logo, and one primary color are the owner's; light/dark follows the visitor's system.
 - Triage ritual: Pending → Reviewing → Planned (on roadmap) → In Progress → Completed, plus Closed; merge duplicates; skip through a queue.
-- Shipping ritual: write a changelog in a Notion-style editor, attach the requests it covers, publish now or schedule. With email on, verified subscribers get the post, and the people who suggested or voted for a completed request hear what shipped.
+- Shipping ritual: write a changelog in a Notion-style editor, attach the requests it covers, publish now or schedule; upvoters get emailed.
 
 ## Capabilities and Constraints
 
 - Six statuses, each with a custom SVG circle icon at a distinct fill level (yellow empty → orange sliver → light-blue half → purple nearly full → green full with check; red with cross). Wherever a status appears it is either icon + label or colored text, never both, never neither (table icons carry a tooltip/aria-label).
 - Boards (public/private, per-board approval), admin-managed tags, one-level comment replies, internal notes, merge, typo-tolerant search and similar-request suggestions, embeddable widget.
 - Optional features that vanish entirely when off: email (Resend/SMTP), voice dictation (Whisper), Turnstile.
-- Email gives verified users three independent switches: Shipped, Changelog and Replies. People can change them in Your profile or unsubscribe from a notification. Admins see recipient counts when completing a request or preparing a post. A learned daily sending limit keeps room for account emails.
 - Custom skeleton loaders per page layout; no generic skeletons.
 - Settings is a single page split into sections.
 

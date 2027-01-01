@@ -99,28 +99,12 @@ func markSent(app core.App, job, kind string, subjects []string, now time.Time) 
 	return err
 }
 
-// markRequestsSent records acceptance even if a request was reopened during SMTP. Its old
-// waiting notice may be gone or another job may now carry it; either way it has been delivered.
-func markRequestsSent(tx core.App, job, user string, subjects []string, now time.Time) error {
-	at := stamp(now)
-	for _, subject := range subjects {
-		_, err := tx.NonconcurrentDB().NewQuery(`INSERT INTO notices (id, [[user]], kind, subject, job, sentAt, created, updated)
-			SELECT {:id}, {:user}, 'request', {:subject}, {:job}, {:now}, {:now}, {:now}
-			WHERE EXISTS (SELECT 1 FROM users WHERE id = {:user})
-				AND EXISTS (SELECT 1 FROM requests WHERE id = {:subject})
-			ON CONFLICT ([[user]], kind, subject) DO UPDATE SET sentAt = MAX(notices.sentAt, excluded.sentAt), updated = excluded.updated`).
-			Bind(dbx.Params{"id": core.GenerateDefaultRandomId(), "user": user, "subject": subject, "job": job, "now": at}).Execute()
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // dropWaiting takes a request off every email that hasn't gone out, once it isn't Completed any
-// more: the next completion is news again. The emails keep whatever else they name.
+// more: the next completion is news again. The emails keep whatever else they name. One being
+// sent right now keeps its notice too, so that it is on record once the server accepts it.
 func dropWaiting(tx core.App, requestID string) error {
-	_, err := tx.NonconcurrentDB().NewQuery(`DELETE FROM notices WHERE kind = 'request' AND subject = {:id} AND sentAt = ''`).
+	_, err := tx.NonconcurrentDB().NewQuery(`DELETE FROM notices WHERE kind = 'request' AND subject = {:id} AND sentAt = ''
+		AND job NOT IN (SELECT id FROM jobs WHERE state = 'running')`).
 		Bind(dbx.Params{"id": requestID}).Execute()
 	return err
 }

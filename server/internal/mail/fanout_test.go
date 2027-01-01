@@ -1,7 +1,6 @@
 package mail
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -671,78 +670,76 @@ func TestAClaimedFanOutThatWasSupersededDoesNothing(t *testing.T) {
 	s := newStage(t)
 	r := s.request("Dark mode", s.ben)
 	p := s.draft("News", r)
-	s.publish(p)
-	claim := func(key string) string {
+	queued := func(key string) jobs.Job {
 		t.Helper()
-		job, err := s.app.FindFirstRecordByFilter("jobs", "key = {:key} && state = 'queued'", dbx.Params{"key": key})
+		j, err := s.app.FindFirstRecordByFilter("jobs", "key = {:key} && state = 'queued'", dbx.Params{"key": key})
 		s.must(err)
-		s.update(t, job, dbx.Params{"state": "running"})
-		return job.Id
+		return jobs.Job{ID: j.Id, Key: key, Payload: []byte(j.GetString("payload"))}
 	}
-	run := func(what string, run func(core.App, jobs.Job, payload) error, id, key string, pl payload) {
+	run := func(what string, run func(core.App, jobs.Job, payload) error, j jobs.Job) {
 		t.Helper()
-		data, err := json.Marshal(pl)
-		s.must(err)
 		before := s.count("jobs")
-		err = s.s.inTransaction(run).Run(t.Context(), jobs.Job{ID: id, Key: key, Payload: data})
+		err := s.s.inTransaction(run).Run(t.Context(), j)
 		var skip jobs.Skip
 		if !errors.As(err, &skip) || s.count("jobs") != before {
 			t.Errorf("%s: %v, %d new jobs", what, err, s.count("jobs")-before)
 		}
 	}
-	claimed := payload{Requests: []string{r.Id}}
-	fanOut := claim(postKey(p.Id))
-	s.unpublish(p)
-	fallback := claim(completedKey(p.Id))
 	s.publish(p)
-	run("the fan-out of an earlier publish", s.s.fanOut, fanOut, postKey(p.Id), payload{Post: p.Id})
-	run("the fallback after a republish", s.s.announce, fallback, completedKey(p.Id), claimed)
+	fanOut := queued(postKey(p.Id))
 	s.unpublish(p)
-	run("the fallback of an earlier unpublish", s.s.announce, fallback, completedKey(p.Id), claimed)
+	fallback := queued(completedKey(p.Id))
+	s.publish(p)
+	run("the fan-out of an earlier publish", s.s.fanOut, fanOut)
+	run("the fallback after a republish", s.s.announce, fallback)
+	s.unpublish(p)
+	run("the fallback of an earlier unpublish", s.s.announce, fallback)
+}
 
-	// An earlier job requeued after deletion must not suppress the newer immediate fallback.
+// A retry of an older job mustn't take over from the one that replaced it.
+func TestAReplacementRunsThoughTheOlderJobWaitsForARetry(t *testing.T) {
+	t.Parallel()
+	s := newStage(t)
+	r := s.request("Dark mode", s.ben)
+	p := s.draft("News", r)
+	s.publish(p)
+	s.unpublish(p)
+	older, err := s.app.FindFirstRecordByFilter("jobs", "key = {:key} && state = 'queued'", dbx.Params{"key": completedKey(p.Id)})
+	s.must(err)
+	s.update(t, older, dbx.Params{"state": "running"})
 	s.must(s.app.Delete(s.reload(t, p)))
-	_, err := s.app.DB().Update("jobs", dbx.Params{"state": "queued", "runAt": stamp(s.now.Add(time.Hour))}, dbx.HashExp{"id": fallback}).Execute()
-	s.must(err)
+	s.update(t, older, dbx.Params{"state": "queued", "runAt": stamp(s.now.Add(12 * time.Hour))})
 	s.after(0)
-	s.expect("post deleted", "ana: “Dark mode” shipped", "ben: “Dark mode” shipped")
+	s.after(shippedDelay)
+	s.expect("at once", "ana: “Dark mode” shipped", "ben: “Dark mode” shipped")
 }
 
-func TestOptOutsBeforeDeliveryDontStartTheCooldown(t *testing.T) {
+// The email naming a request may be on the wire while the team reopens and completes it again.
+func TestReopeningWhileTheEmailGoesOutTellsNobodyTwice(t *testing.T) {
 	t.Parallel()
 	s := newStage(t)
-	p := s.draft("News")
-	s.publish(p)
-	s.now = s.now.Add(fanOutDelay)
-	s.q.RunDue()
-	for _, u := range []*core.Record{s.ana, s.ben, s.luk} {
-		s.update(t, u, dbx.Params{"notify": `{"changelog":false}`})
-	}
-	s.after(0)
-	s.expect("no changelog subscribers remain")
-	s.unpublish(p)
-	testutil.User(t, s.app, "new@example.com")
-	s.publish(p)
-	s.after(2 * time.Minute)
-	s.expect("the first accepted changelog", "new: News")
-}
-
-func TestReopeningDuringSMTPStillRecordsAcceptance(t *testing.T) {
-	t.Parallel()
-	s := newStage(t)
-	r := s.request("Dark mode")
+	r := s.request("Dark mode", s.ben)
 	s.complete(r)
-	job, err := s.app.FindFirstRecordByFilter("jobs", "kind = {:kind}", dbx.Params{"kind": kindShipped})
-	s.must(err)
-	prepared, err := s.s.prepareShipped(jobs.Job{ID: job.Id}, payload{User: s.ana.Id, Requests: []string{r.Id}})
-	s.must(err)
-	s.reopen(r)
+	s.now = s.now.Add(shippedDelay)
+	reopened := false
+	s.sink.SetReply(func(step, _ string) string {
+		if step == "DATA" && !reopened {
+			reopened = true
+			s.reopen(r)
+		}
+		return ""
+	})
+	s.q.RunDue()
+	s.sink.SetReply(nil)
+	first := s.sink.Mails()[0].To
+	// Only the other one, whose email was still waiting.
 	if n := s.complete(r); n != 1 {
-		t.Fatalf("the old waiting notice blocked the new completion: %d recipients", n)
+		t.Errorf("completing again tells %d, one email went to %s", n, first)
 	}
-	s.must(prepared.sent()) // SMTP accepted the email already prepared for the first completion.
-	s.after(2 * time.Minute)
-	s.expect("the later queued email would be a duplicate")
+	s.after(shippedDelay)
+	if got := s.to(s.sink.Mails()); len(got) != 2 || got[0] == got[1] {
+		t.Errorf("sent to %v", got)
+	}
 }
 
 func TestTurningTheChangelogOffLeavesTheShippedEmail(t *testing.T) {

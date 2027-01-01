@@ -96,12 +96,15 @@ func Switches(body any) (map[Kind]bool, error) {
 	return out, nil
 }
 
-// ApplySwitches merges only the submitted switches. The caller loads and saves u in the same
-// transaction so other changes to the user's preferences aren't lost.
-func ApplySwitches(u *core.Record, changes map[Kind]bool) {
-	if len(changes) != 0 {
-		u.Set("notify", withSwitches(u, changes))
+// ApplySwitches sets changes on u as it is stored now, so a page that was open for a while can't
+// undo an unsubscribe made elsewhere. The caller saves u, in the same transaction.
+func ApplySwitches(tx core.App, u *core.Record, changes map[Kind]bool) error {
+	fresh, err := tx.FindRecordById("users", u.Id)
+	if err != nil {
+		return err
 	}
+	u.Set("notify", withSwitches(fresh, changes))
+	return nil
 }
 
 // showOwnSwitches lets people see their own email switches, which are hidden from everyone else.

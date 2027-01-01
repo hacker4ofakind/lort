@@ -49,7 +49,6 @@ type Spec struct {
 	Payload          any
 	Priority         int
 	RunAt, ExpiresAt time.Time
-	Scope            string // optional accounting scope for a success recorded outside the queue
 }
 
 // Handler runs one kind of job. It is called outside any transaction. After a failure the job
@@ -200,10 +199,10 @@ func (q *Queue) insert(app core.App, lane, state string, s Spec) (string, error)
 		s.RunAt = q.Now()
 	}
 	id := core.GenerateDefaultRandomId()
-	_, err = exec(app, `INSERT INTO jobs (id, kind, lane, [[key]], payload, priority, runAt, expiresAt, attempts, state, lastError, created, updated, scope)
-		VALUES ({:id}, {:kind}, {:lane}, {:key}, {:payload}, {:priority}, {:runAt}, {:expiresAt}, 0, {:state}, '', {:now}, {:now}, {:scope})`,
+	_, err = exec(app, `INSERT INTO jobs (id, kind, lane, [[key]], payload, priority, runAt, expiresAt, attempts, state, lastError, created, updated)
+		VALUES ({:id}, {:kind}, {:lane}, {:key}, {:payload}, {:priority}, {:runAt}, {:expiresAt}, 0, {:state}, '', {:now}, {:now})`,
 		dbx.Params{"id": id, "kind": s.Kind, "lane": lane, "key": s.Key, "payload": payload, "priority": s.Priority,
-			"runAt": stamp(s.RunAt), "expiresAt": stamp(s.ExpiresAt), "state": state, "now": q.now(), "scope": s.Scope})
+			"runAt": stamp(s.RunAt), "expiresAt": stamp(s.ExpiresAt), "state": state, "now": q.now()})
 	return id, err
 }
 
@@ -267,13 +266,13 @@ func (q *Queue) HasWaiting(app core.App, key string) (bool, error) {
 	return n > 0, err
 }
 
-// Superseded reports whether another job with the same key was enqueued after this one.
-// Enqueue order is independent of when either job was claimed or retried.
-func (q *Queue) Superseded(app core.App, j Job) (bool, error) {
-	var n int
-	err := app.DB().Select("COUNT(*)").From("jobs").Where(dbx.HashExp{"key": j.Key}).
-		AndWhere(dbx.NewExp("rowid > (SELECT rowid FROM jobs WHERE id = {:id})", dbx.Params{"id": j.ID})).Row(&n)
-	return n > 0, err
+// HasNewer reports whether a job with this key was added after the job id, and is waiting, running
+// or done. It goes by the order they were added: an older job back for a retry isn't newer.
+func (q *Queue) HasNewer(app core.App, key, id string) (bool, error) {
+	var newer bool
+	err := app.DB().NewQuery(`SELECT EXISTS (SELECT 1 FROM jobs WHERE [[key]] = {:key} AND state IN ('queued', 'running', 'done')
+		AND rowid > (SELECT rowid FROM jobs WHERE id = {:id}))`).Bind(dbx.Params{"key": key, "id": id}).Row(&newer)
+	return newer, err
 }
 
 // CancelKey cancels the queued jobs with this key. A job already running finishes.
@@ -355,14 +354,8 @@ func (q *Queue) Broken(name string) (bool, error) {
 }
 
 // RecordDone notes a success in the lane that didn't go through the queue, so Broken clears.
-func (q *Queue) RecordDone(app core.App, lane string, spec Spec) error {
-	_, err := q.insert(app, lane, "done", spec)
-	return err
-}
-
-// SetScope records which account does the work, without changing the job's run or finish time.
-func (q *Queue) SetScope(id, scope string) error {
-	_, err := exec(q.app, `UPDATE jobs SET scope = {:scope} WHERE id = {:id}`, dbx.Params{"id": id, "scope": scope})
+func (q *Queue) RecordDone(app core.App, lane, kind string) error {
+	_, err := q.insert(app, lane, "done", Spec{Kind: kind})
 	return err
 }
 

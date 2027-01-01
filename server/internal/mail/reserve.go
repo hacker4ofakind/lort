@@ -27,12 +27,12 @@ func notification(kind string) bool {
 }
 
 // dayLimit is the limit as learned, or 0 when none is known or it is too old.
-func (s *Service) dayLimit(cfg *setup) (int, error) {
+func (s *Service) dayLimit() (int, error) {
 	r, err := settingsRecord(s.app)
 	if err != nil {
 		return 0, err
 	}
-	if at := r.GetDateTime("emailDayLimitAt").Time(); r.GetString("emailAccount") != cfg.account || !at.Add(dayLimitLife).After(s.q.Now()) {
+	if at := r.GetDateTime("emailDayLimitAt").Time(); !at.Add(dayLimitLife).After(s.q.Now()) {
 		return 0, nil
 	}
 	return r.GetInt("emailDayLimit"), nil
@@ -40,35 +40,49 @@ func (s *Service) dayLimit(cfg *setup) (int, error) {
 
 // setDayLimit writes only its own columns: saving the whole record could undo a branding edit made
 // at the same moment.
-func setDayLimit(app core.App, n int, at string, where dbx.Expression) error {
-	_, err := app.NonconcurrentDB().Update("settings", dbx.Params{"emailDayLimit": n, "emailDayLimitAt": at}, where).Execute()
+func setDayLimit(app core.App, n int, at string) error {
+	_, err := app.NonconcurrentDB().Update("settings", dbx.Params{"emailDayLimit": n, "emailDayLimitAt": at}, nil).Execute()
 	return err
 }
 
-func forgetDayLimit(app core.App) error { return setDayLimit(app, 0, "", nil) }
+func forgetDayLimit(app core.App) error { return setDayLimit(app, 0, "") }
+
+// noteAccount records that emails go through another account from now on.
+func noteAccount(app core.App, at string) error {
+	_, err := app.NonconcurrentDB().Update("settings", dbx.Params{"emailAccountAt": at}, nil).Execute()
+	return err
+}
 
 // onResend reports whether emails go through Resend, whichever way it was set up.
-func (cfg *setup) onResend() bool { return cfg.host == ResendHost }
+func (s *Service) onResend() bool { return s.current.Load().host == ResendHost }
 
 // inDay counts the emails that went out in the provider's day and says when there will be fewer
 // than line. Resend's day is the UTC calendar day; for everyone else (Google Workspace, Amazon
-// SES) it is the last 24 hours. Only sends through the attempt's account count.
-func (s *Service) inDay(cfg *setup, line int) (sent int, below time.Time, err error) {
+// SES) it is the last 24 hours. Emails sent before the account changed don't count.
+func (s *Service) inDay(line int) (sent int, below time.Time, err error) {
 	now := s.q.Now().UTC()
 	start := now.Add(-24 * time.Hour)
-	if cfg.onResend() {
+	if s.onResend() {
 		start = now.Truncate(24 * time.Hour)
+	}
+	ends := start.Add(24 * time.Hour) // of Resend's day
+	r, err := settingsRecord(s.app)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	if since := r.GetDateTime("emailAccountAt").Time(); since.After(start) {
+		start = since
 	}
 	// The jobs table remembers through a restart. Successes that sent nothing have a lastError.
 	query := func(cols string) *dbx.SelectQuery {
-		return s.app.DB().Select(cols).From("jobs").Where(dbx.HashExp{"state": "done", "lane": Lane, "lastError": "", "scope": cfg.account}).
+		return s.app.DB().Select(cols).From("jobs").Where(dbx.HashExp{"state": "done", "lane": Lane, "lastError": ""}).
 			AndWhere(dbx.NewExp("kind LIKE 'mail.%' AND updated >= {:start}", dbx.Params{"start": stamp(start)}))
 	}
 	if err := query("COUNT(*)").Row(&sent); err != nil {
 		return 0, time.Time{}, err
 	}
-	if cfg.onResend() || sent < line || line < 1 {
-		return sent, start.Add(24 * time.Hour), nil
+	if s.onResend() || sent < line || line < 1 {
+		return sent, ends, nil
 	}
 	// Once the line-th newest email is a day old, fewer than line are left.
 	var at string
@@ -84,13 +98,13 @@ func (s *Service) inDay(cfg *setup, line int) (sent int, below time.Time, err er
 }
 
 // hold keeps notifications waiting while only the reserve is left.
-func (s *Service) hold(cfg *setup) error {
-	limit, err := s.dayLimit(cfg)
+func (s *Service) hold() error {
+	limit, err := s.dayLimit()
 	if err != nil || limit == 0 {
 		return err
 	}
 	line := limit - reserved
-	sent, until, err := s.inDay(cfg, line)
+	sent, until, err := s.inDay(line)
 	if err != nil || sent < line {
 		return err
 	}
@@ -99,37 +113,34 @@ func (s *Service) hold(cfg *setup) error {
 
 // learnDayLimit remembers how many emails went out before the provider said the day's limit was
 // reached. A monthly limit, one person's quota or a burst says nothing about the day.
-func (s *Service) learnDayLimit(cfg *setup, reply error) error {
-	if current := s.current.Load(); !current.on || current.account != cfg.account {
-		return nil
-	}
+func (s *Service) learnDayLimit(reply error) error {
 	var e *sendError
 	if !errors.As(reply, &e) {
 		return nil
 	}
 	text := strings.ToLower(e.text)
-	daily := hasAny(text, "daily", "per day", "24 hour", "24-hour") || (cfg.onResend() && !strings.Contains(text, "month"))
+	daily := hasAny(text, "daily", "per day", "24 hour", "24-hour") || (s.onResend() && !strings.Contains(text, "month"))
 	if !daily {
 		return nil
 	}
-	sent, _, err := s.inDay(cfg, 0)
+	sent, _, err := s.inDay(0)
 	if err != nil || sent < minDayLimit {
 		return err
 	}
 	// While a number is valid, a lower one doesn't replace it: the owner's app may share the
 	// account and have used up most of one day.
-	if known, err := s.dayLimit(cfg); err != nil || sent <= known {
+	if known, err := s.dayLimit(); err != nil || sent <= known {
 		return err
 	}
-	return setDayLimit(s.app, sent, stamp(s.q.Now()), dbx.HashExp{"emailAccount": cfg.account})
+	return setDayLimit(s.app, sent, stamp(s.q.Now()))
 }
 
 // beyondDayLimit reports whether the known limit's worth of emails had already gone out.
-func (s *Service) beyondDayLimit(cfg *setup) (bool, error) {
-	limit, err := s.dayLimit(cfg)
+func (s *Service) beyondDayLimit() (bool, error) {
+	limit, err := s.dayLimit()
 	if err != nil || limit == 0 {
 		return false, err
 	}
-	sent, _, err := s.inDay(cfg, 0)
+	sent, _, err := s.inDay(0)
 	return sent >= limit, err
 }

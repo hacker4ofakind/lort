@@ -103,23 +103,34 @@ func TestEmailSwitchesAreTheOwners(t *testing.T) {
 	if u, _ := f.app.FindRecordById("users", f.mara.Id); u.GetString("name") != "Mara B" {
 		t.Errorf("the switch put the name back to %q", u.GetString("name"))
 	}
+	// The same when the switch comes with a field of the profile.
+	if _, err := f.app.DB().Update("users", dbx.Params{"name": "Mara"}, dbx.HashExp{"id": f.mara.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	code, body := patch(`{"emailVisibility":true,"emails":{"changelog":true}}`)
+	if u, _ := f.app.FindRecordById("users", f.mara.Id); code != 200 || u.GetString("name") != "Mara B" || !u.GetBool("emailVisibility") {
+		t.Errorf("a switch with a field: %d %s", code, body)
+	}
+	if s, b := patch(`{"name":"Mara C","password":"a new long password","passwordConfirm":"a new long password","oldPassword":"wrong","emails":{}}`); s != 400 {
+		t.Errorf("a wrong old password: %d %s", s, b)
+	}
 	f.app.OnRecordUpdateRequest("users").Unbind("meanwhile")
 
-	// A combined update should apply the submitted name and switch without restoring a stale
-	// avatar or any other field that wasn't submitted.
-	f.app.OnRecordUpdateRequest("users").Bind(&hook.Handler[*core.RecordRequestEvent]{Id: "meanwhile", Priority: -1, Func: func(e *core.RecordRequestEvent) error {
-		if _, err := e.App.DB().Update("users", dbx.Params{"emailVisibility": true}, dbx.HashExp{"id": f.mara.Id}).Execute(); err != nil {
+	// Nor does saving the name alone undo a ban made while it waited.
+	f.app.OnRecordUpdateRequest("users").Bind(&hook.Handler[*core.RecordRequestEvent]{Id: "banned", Priority: -1, Func: func(e *core.RecordRequestEvent) error {
+		if _, err := e.App.DB().Update("users", dbx.Params{"banned": true}, dbx.HashExp{"id": f.mara.Id}).Execute(); err != nil {
 			return err
 		}
 		return e.Next()
 	}})
-	if s, b := patch(`{"name":"Mara C","emails":{"changelog":true}}`); s != 200 || !strings.Contains(b, `"name":"Mara C"`) {
-		t.Errorf("combined update: %d %s", s, b)
+	patch(`{"name":"Mara D"}`)
+	if u, _ := f.app.FindRecordById("users", f.mara.Id); !u.GetBool("banned") {
+		t.Error("saving the name lifted the ban")
 	}
-	if u, err := f.app.FindRecordById("users", f.mara.Id); err != nil || !u.GetBool("emailVisibility") {
-		t.Errorf("combined update lost the concurrent change: %v", err)
+	f.app.OnRecordUpdateRequest("users").Unbind("banned")
+	if _, err := f.app.DB().Update("users", dbx.Params{"banned": false}, dbx.HashExp{"id": f.mara.Id}).Execute(); err != nil {
+		t.Fatal(err)
 	}
-	f.app.OnRecordUpdateRequest("users").Unbind("meanwhile")
 
 	// Hidden fields sent directly are ignored.
 	before := f.mara.GetString("unsubscribeToken")

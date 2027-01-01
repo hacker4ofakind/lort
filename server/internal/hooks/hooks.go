@@ -3,6 +3,7 @@ package hooks
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"time"
 
@@ -96,8 +97,9 @@ func onUserCreate(e *core.RecordRequestEvent) error {
 }
 
 // onUserUpdate saves the profile's email switches. They come as "emails", which is no field of
-// the record: notify is hidden, and PocketBase drops hidden fields from what people send. A save
-// writes every column, so merge the request into a fresh record under the write lock.
+// the record: notify is hidden, and PocketBase drops hidden fields from what people send. Without
+// them it still reads notify again: a save writes every column, so saving a name could otherwise
+// undo an unsubscribe made a moment ago.
 func onUserUpdate(e *core.RecordRequestEvent) error {
 	info, err := e.RequestInfo()
 	if err != nil {
@@ -115,20 +117,25 @@ func onUserUpdate(e *core.RecordRequestEvent) error {
 	defer func() { e.App = outer }()
 	return outer.RunInTransaction(func(tx core.App) error {
 		e.App = tx
-		fresh, err := tx.FindRecordById(e.Collection, e.Record.Original().Id)
+		// e.Record was loaded before the write lock was ours, and a save writes every column. Put
+		// what the request changes on the record as it is now, or it would put back what was saved
+		// meanwhile: a name, a picture, a ban.
+		fresh, err := tx.FindRecordById("users", e.Record.Id)
 		if err != nil {
 			return err
 		}
-		// PocketBase already filtered and normalized the submitted fields. Keep its prepared
-		// values (including uploads), and let the normal form validate and save the new record.
-		for _, field := range e.Collection.Fields {
-			name := field.GetName()
-			if _, sent := info.Body[name]; sent {
-				fresh.SetRaw(name, e.Record.GetRaw(name))
+		before := e.Record.Original()
+		for _, f := range fresh.Collection().Fields {
+			if v := e.Record.GetRaw(f.GetName()); !reflect.DeepEqual(v, before.GetRaw(f.GetName())) {
+				fresh.SetRaw(f.GetName(), v)
 			}
 		}
-		mail.ApplySwitches(fresh, changes)
 		e.Record = fresh
+		if !direct {
+			if err := mail.ApplySwitches(tx, e.Record, changes); err != nil {
+				return err
+			}
+		}
 		return e.Next()
 	})
 }

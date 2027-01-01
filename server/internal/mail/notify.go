@@ -286,7 +286,7 @@ func (s *Service) inTransaction(run func(tx core.App, j jobs.Job, p payload) err
 			}
 			// Publishing and unpublishing cancel only jobs that still wait. This one may have been
 			// claimed just before, and then the newer job does the work, at its own time.
-			newer, err := s.q.Superseded(tx, j)
+			newer, err := s.q.HasNewer(tx, j.Key, j.ID)
 			if err != nil {
 				return err
 			}
@@ -311,18 +311,21 @@ func (s *Service) fanOut(tx core.App, _ jobs.Job, p payload) error {
 	if err != nil {
 		return err
 	}
-	var roundAt string
-	if r.due {
-		roundAt = stamp(s.q.Now())
-	}
 	for _, user := range shuffled(r.post) {
 		err := s.tell(tx, jobs.Spec{Kind: kindChangelog, Key: postKey(post.Id) + ":" + user, Priority: priorityChangelog},
-			payload{User: user, Post: post.Id, Requests: r.post[user], RoundAt: roundAt})
+			payload{User: user, Post: post.Id, Requests: r.post[user]})
 		if err != nil {
 			return err
 		}
 	}
-	return s.tellShipped(tx, post.Id, r.shipped)
+	if err := s.tellShipped(tx, post.Id, r.shipped); err != nil {
+		return err
+	}
+	// A round that reached nobody starts no 7 days: the first to be verified should still get it.
+	if !r.due || len(r.post) == 0 {
+		return nil
+	}
+	return setPost(tx, post.Id, dbx.Params{"lastEmailedAt": stamp(s.q.Now())})
 }
 
 // announce tells people about requests whose post never came back.

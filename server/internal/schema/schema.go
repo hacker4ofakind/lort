@@ -316,8 +316,9 @@ func ensureSettings(app core.App) error {
 		// The provider's daily limit as Lort met it, and when (mail/reserve.go). 0 means not known.
 		&core.NumberField{Name: "emailDayLimit", OnlyInt: true},
 		&core.DateField{Name: "emailDayLimitAt"},
-		// Opaque id for the current SMTP endpoint and credentials.
-		&core.TextField{Name: "emailAccount", Max: 15},
+		// Since when emails go through the account that is set up now: older ones don't count
+		// toward its daily limit.
+		&core.DateField{Name: "emailAccountAt"},
 	)
 	// The favicon is the logo's 64x64 thumb. Set on existing boards too: add() skips fields that exist.
 	c.Fields.GetByName("logo").(*core.FileField).Thumbs = []string{"64x64"}
@@ -352,8 +353,7 @@ func ensureJobs(app core.App) error {
 		&core.SelectField{Name: "state", MaxSelect: 1, Required: true,
 			Values: []string{"queued", "running", "done", "failed", "cancelled"}},
 		&core.TextField{Name: "lastError", Max: 500},
-		&core.BoolField{Name: "ownFault"},       // it failed through its own fault, not the lane's
-		&core.TextField{Name: "scope", Max: 15}, // mail jobs record which account sent them
+		&core.BoolField{Name: "ownFault"}, // it failed through its own fault, not the lane's
 	)
 	c.ListRule, c.ViewRule, c.CreateRule, c.UpdateRule, c.DeleteRule = nil, nil, nil, nil, nil
 	c.AddIndex("idx_jobs_state_lane_runAt", false, "state, lane, runAt", "")
