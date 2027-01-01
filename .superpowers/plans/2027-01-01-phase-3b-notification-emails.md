@@ -559,6 +559,7 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 - **Method:** Browser
 
 #### MV-28: A real inbox `[user-only]`: needs your Resend account, domain and a Gmail address
+- **Status: Pending (owner only).** Local SMTP and container checks do not cover this real-inbox test.
 - **Steps:** on a board served over HTTPS, publish a post with an image and complete a request you voted for. Use Gmail's own Unsubscribe next to the sender.
 - **Expected:** both look right in light and dark and aren't in spam. Gmail may not show its button for a small sender; if it does, it switches off that one kind.
 
@@ -624,3 +625,11 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 - Sending: a `mail.changelog` job whose person has switched the changelog off goes out as the shipped email when they still want requests it carried (`mailTo.as`). The post's notice stays unsent.
 - Reserve: new field `settings.emailAccountAt`, set when a save changes the server, username or key. Emails sent before it don't count toward the daily limit.
 - Profile: an update that holds only `emails` saves a record read inside the transaction.
+
+**Round 2**
+- Profile updates apply the fields PocketBase accepted to a fresh record inside the write transaction, including when the save combines profile fields and switches.
+- If a request is reopened after an email was prepared, waiting jobs stop naming it. An email SMTP accepts still records its delivery, so a subsequent completion can't send a duplicate within the deduplication window.
+- Fan-out and fallback jobs check which replacement was enqueued later. Retrying an older job can't suppress a newer publish or the immediate fallback on deletion.
+- The first accepted changelog email starts the seven-day cooldown. A round that sends only shipped emails, or sends nothing because its subscribers opted out, doesn't start it.
+- Each SMTP attempt uses a durable account ID. Changing endpoint (including port) or credentials gives it a new ID; late sends or quota replies from the previous account don't count toward the new limit.
+- Container CI lets Docker choose available host ports rather than guessing them before starting a container.

@@ -43,7 +43,7 @@ Setup asks "Send emails?" and walks you through [Resend](https://resend.com), wh
 
 The answers go into `.env` (`LORT_EMAIL_FROM` with `LORT_RESEND_KEY`, or with `LORT_SMTP_HOST`, `LORT_SMTP_PORT`, `LORT_SMTP_USERNAME` and `LORT_SMTP_PASSWORD`). They only turn email on the first time: once it has been set up or turned off in Settings, Settings wins.
 
-Lort encrypts the connection whenever the server offers it, and refuses a public mail server that doesn't. When your provider's daily limit is reached, emails wait and go out once it resets. From then on Lort keeps the last 10 emails of each day for password resets and sign-ups, so a changelog to a long list can't use them all up. It forgets the limit after a week, or when you save the email settings. News that can't go out within 14 days is dropped, and Settings → Email says how much.
+Lort encrypts the connection whenever the server offers it, and refuses a public mail server that doesn't. When your provider's daily limit is reached, emails wait and go out once it resets. Once Lort learns that limit, it keeps the last 10 emails of each day for account emails, so a changelog to a long list can't use them all up. It counts sends through the configured SMTP account and forgets the limit after a week, when you save the email settings, or when a test email goes through beyond it. Notifications that can't go out within 14 days are dropped, and Settings → Email shows how many.
 
 ### Keep `.env` safe
 
