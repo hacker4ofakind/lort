@@ -194,15 +194,22 @@ test("on a phone the publish menu stays put while the post saves, and scrolls in
   expect(await publish.boundingBox()).toEqual(before)
 
   const menu = page.getByRole("dialog", { name: "Publish" })
+  const pageScroll = await page.evaluate(() => window.scrollY)
   await menu.getByRole("button", { name: /^Schedule…/ }).click()
-  await expect(menu.getByRole("button", { name: /^Schedule for/ })).toBeAttached()
-  const box = (await menu.boundingBox())!
-  expect(box.y).toBeGreaterThanOrEqual(0)
-  expect(box.y + box.height).toBeLessThanOrEqual(600)
-  expect(await menu.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
-  await menu.getByRole("button", { name: /^Schedule for/ }).scrollIntoViewIfNeeded()
-  await expect(menu.getByRole("button", { name: /^Schedule for/ })).toBeInViewport({ ratio: 1 })
-  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  const schedule = menu.getByRole("button", { name: /^Schedule for/ })
+  await expect(schedule).toBeAttached()
+  await expect(menu).toBeInViewport({ ratio: 1 })
+  const { top, remaining } = await menu.evaluate((el) => ({
+    top: el.scrollTop,
+    remaining: el.scrollHeight - el.clientHeight - el.scrollTop,
+  }))
+  expect(remaining).toBeGreaterThan(0)
+  // Exercise scrolling over the menu itself. scrollIntoViewIfNeeded can scroll outer ancestors too.
+  await menu.hover()
+  await page.mouse.wheel(0, remaining)
+  await expect.poll(() => menu.evaluate((el) => el.scrollTop)).toBeGreaterThan(top)
+  await expect(schedule).toBeInViewport({ ratio: 1 })
+  expect(await page.evaluate(() => window.scrollY)).toBe(pageScroll)
   await expectNoSidewaysScroll(page)
   await expectAccessible(page)
 

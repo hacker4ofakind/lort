@@ -58,9 +58,11 @@ export async function signInAdmin(page: Page) {
   await page.waitForURL(/\/dashboard\/requests/)
 }
 
-/** Nothing makes the page itself scroll sideways. */
+/** Nothing makes the page itself scroll sideways once responsive positioning settles. */
 export async function expectNoSidewaysScroll(page: Page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+    .toBeLessThanOrEqual(0)
 }
 
 /** The focused control shows its whole focus ring inside this scrolling box: no side of it is cut off. */
