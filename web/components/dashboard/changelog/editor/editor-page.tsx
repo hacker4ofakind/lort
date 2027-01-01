@@ -132,7 +132,11 @@ function SaveState({ autosave }: { autosave: Autosave }) {
   else if (status === "error") text = message
   return (
     <>
-      <span className="inline-flex min-w-0 items-center gap-1.5 truncate text-caption font-normal text-muted-foreground">{text}</span>
+      {/* On phones it starts a second row, which More actions ends. The row is there while this is empty, so the
+          buttons and an open menu stay where they are. */}
+      <span className="inline-flex min-w-0 items-center gap-1.5 truncate text-caption font-normal text-muted-foreground max-md:order-1 max-md:min-h-[1lh] max-md:grow max-md:basis-3/5">
+        {text}
+      </span>
       {/* Only errors, signing out and the first Saved after an error are announced. */}
       <span role="status" aria-live="polite" className="sr-only">
         {autosave.announce}
@@ -355,24 +359,26 @@ function Editor({ post }: { post: EditorPost }) {
           />
         )}
         {actionPending && <Spinner className="size-4 text-muted-foreground" aria-label="Working" />}
-        <PostActions
-          title={form.title}
-          state={live ? "published" : server.state}
-          onDelete={async () => {
-            autosave.discard()
-            deleted.current = true
-            try {
-              await deletePost(pbAdmin, id)
-            } catch (err) {
-              deleted.current = false
-              toast(errorMessage(err))
-              return
-            }
-            await qc.invalidateQueries({ queryKey: ["changelogs"] })
-            toast("Post deleted.")
-            router.push("/dashboard/changelog")
-          }}
-        />
+        <div className="empty:hidden max-md:order-2">
+          <PostActions
+            title={form.title}
+            state={live ? "published" : server.state}
+            onDelete={async () => {
+              autosave.discard()
+              deleted.current = true
+              try {
+                await deletePost(pbAdmin, id)
+              } catch (err) {
+                deleted.current = false
+                toast(errorMessage(err))
+                return
+              }
+              await qc.invalidateQueries({ queryKey: ["changelogs"] })
+              toast("Post deleted.")
+              router.push("/dashboard/changelog")
+            }}
+          />
+        </div>
       </div>
       {/* Phones: the address gets its own row. */}
       <div className="border-b border-surface-2 px-4 py-2.5 md:hidden">{slug(slugPhone)}</div>

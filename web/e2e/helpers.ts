@@ -251,14 +251,13 @@ export async function runJobs(request: APIRequestContext) {
 /** A board user whose address is confirmed, with their token. */
 export async function seedPerson(request: APIRequestContext, name: string): Promise<{ id: string; email: string; token: string }> {
   const email = `${name}-${unique()}@example.com`
-  const made = await request.post(`${API}/api/collections/users/records`, { data: { email, password: "correcthorse", passwordConfirm: "correcthorse" } })
+  // Confirmed from the start: confirming after a sign-up races the email that asks for it.
+  const made = await request.post(`${API}/api/collections/users/records`, {
+    headers: { Authorization: await adminToken(request) },
+    data: { email, password: "correcthorse", passwordConfirm: "correcthorse", verified: true },
+  })
   expect(made.ok(), await made.text()).toBeTruthy()
   const { id } = await made.json()
-  const confirmed = await request.patch(`${API}/api/collections/users/records/${id}`, {
-    headers: { Authorization: await adminToken(request) },
-    data: { verified: true },
-  })
-  expect(confirmed.ok(), await confirmed.text()).toBeTruthy()
   const auth = await request.post(`${API}/api/collections/users/auth-with-password`, { data: { identity: email, password: "correcthorse" } })
   return { id, email, token: (await auth.json()).token }
 }

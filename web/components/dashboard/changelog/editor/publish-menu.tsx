@@ -149,7 +149,7 @@ export function PublishMenu(p: PublishMenuProps) {
         {p.state === "scheduled" && p.publishAt ? `Scheduled · ${dateTime(p.publishAt)}` : "Publish"}
         <IconChevronDown className="size-[15px]" />
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Publish" className="w-[min(340px,calc(100vw-24px))] p-2">
+      <PopoverContent align="end" aria-label="Publish" className="max-h-(--available-height) w-[min(340px,calc(100vw-24px))] overflow-y-auto p-2">
         <p className="px-2.5 pt-1.5 pb-2 text-caption text-muted-foreground">
           Goes live at <span className="font-semibold text-foreground">/changelog/{p.slug}</span>
         </p>

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
+import { IconCheck } from "@tabler/icons-react"
 import { toast } from "sonner"
 import { useConfig } from "@/app/providers"
 import { ResendVerification } from "@/components/board/send-email"
@@ -122,6 +123,8 @@ function Emails({ user }: { user: User }) {
   // What was flipped here wins over the record, which a refresh that began earlier can still overwrite.
   const [flipped, setFlipped] = useState<Partial<Record<NotifyKind, boolean>>>({})
   const [saving, setSaving] = useState<Partial<Record<NotifyKind, boolean>>>({})
+  // Said next to the heading: on a phone a toast would cover the switches.
+  const [saved, setSaved] = useState(false)
   useEffect(() => {
     let gone = false
     void refreshUser().then((ok) => {
@@ -135,9 +138,10 @@ function Emails({ user }: { user: User }) {
   const flip = async (kind: NotifyKind, on: boolean) => {
     setFlipped((f) => ({ ...f, [kind]: on }))
     setSaving((s) => ({ ...s, [kind]: true }))
+    setSaved(false)
     try {
       await setEmailSwitch(pb, user.id, kind, on)
-      toast("Saved.")
+      setSaved(true)
     } catch (err) {
       setFlipped((f) => ({ ...f, [kind]: !on }))
       toast(errorMessage(err))
@@ -148,9 +152,19 @@ function Emails({ user }: { user: User }) {
 
   return (
     <section aria-labelledby={title} className="flex flex-col gap-3.5 border-t pt-[18px]">
-      <h3 id={title} className="text-label font-semibold">
-        Emails
-      </h3>
+      <div className="flex items-center justify-between gap-3">
+        <h3 id={title} className="text-label font-semibold">
+          Emails
+        </h3>
+        <span role="status" className="inline-flex items-center gap-1.5 text-caption font-normal text-muted-foreground">
+          {saved && (
+            <>
+              <IconCheck className="size-3.5" stroke={2.6} aria-hidden />
+              Saved
+            </>
+          )}
+        </span>
+      </div>
       {NOTIFY_KINDS.map(({ kind, label, description }) => (
         <div key={kind} className="flex items-center gap-4">
           <div className="min-w-0 flex-1">

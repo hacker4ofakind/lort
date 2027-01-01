@@ -107,6 +107,14 @@ test("it shipped: the toast, the email, unsubscribing, and then nothing more", a
   await expect(board.getByRole("switch", { name: "Changelog" })).toBeChecked()
   await expectAccessible(board)
   await checkOnPhone(board)
+
+  // On a phone, saving a switch leaves every switch uncovered.
+  await board.setViewportSize({ width: 375, height: 600 })
+  await board.getByRole("switch", { name: "Changelog" }).click()
+  await expect(board.getByRole("dialog").getByText("Saved", { exact: true })).toBeVisible()
+  const replies = board.getByRole("switch", { name: "Replies from the team" })
+  await replies.click({ timeout: 2000 }) // fails while anything lies over it
+  await expect(replies).not.toBeChecked()
   await device.close()
 
   await clearMail(request)
@@ -164,6 +172,32 @@ test("publishing a post with a request sends one combined email", async ({ page,
   const url = new URL(mail.headers["list-unsubscribe"].slice(1, -1))
   const oneClick = await request.post(`${API}${url.pathname}${url.search}`, { form: { "List-Unsubscribe": "One-Click" } })
   expect(oneClick.status()).toBe(200)
+})
+
+test("on a phone the publish menu stays put while the post saves, and scrolls inside the screen", async ({ page, request }) => {
+  const post = await seedPost(request, { title: `Small screens ${unique()}`, body: "Hello." })
+  await signInAdmin(page)
+  await page.setViewportSize({ width: 375, height: 600 })
+  await page.goto(`/dashboard/changelog/${post.id}`)
+  const publish = page.getByRole("button", { name: "Publish", exact: true })
+  const before = await publish.boundingBox()
+  await page.getByRole("textbox", { name: "Title" }).pressSequentially("!")
+  await publish.click() // saves what was typed first
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+  expect(await publish.boundingBox()).toEqual(before)
+
+  const menu = page.getByRole("dialog", { name: "Publish" })
+  await menu.getByRole("button", { name: /^Schedule…/ }).click()
+  await expect(menu.getByRole("button", { name: /^Schedule for/ })).toBeAttached()
+  const box = (await menu.boundingBox())!
+  expect(box.y).toBeGreaterThanOrEqual(0)
+  expect(box.y + box.height).toBeLessThanOrEqual(600)
+  expect(await menu.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+  await menu.getByRole("button", { name: /^Schedule for/ }).scrollIntoViewIfNeeded()
+  await expect(menu.getByRole("button", { name: /^Schedule for/ })).toBeInViewport({ ratio: 1 })
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  await expectNoSidewaysScroll(page)
+  await expectAccessible(page)
 })
 
 test("a team reply reaches the author and the commenters", async ({ page, request }) => {

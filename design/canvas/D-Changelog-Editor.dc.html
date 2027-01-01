@@ -189,12 +189,75 @@ a{color:inherit;text-decoration:none}
           <x-import component-from-global-scope="Lort.Toast">Published, and 2 requests marked as completed. 415 people get an email in a minute.</x-import>
           <x-import component-from-global-scope="Lort.Toast">Stopped 300 emails that hadn’t gone out yet.</x-import>
         </div>
+        <h2 style="margin: 28px 0 12px; font-family: var(--font-display); font-size: 18px; line-height: 24px; font-weight: 700">On a phone</h2>
+        <p style="margin: 0 0 12px; font-size: 13px; line-height: 19px; color: var(--muted)">The save state shares a second row with the “…” menu, so nothing moves when it appears. The menu scrolls inside the screen.</p>
+        <div style="width: 375px; box-sizing: border-box; margin-bottom: 16px; background: var(--ground); border: 1px solid var(--border)">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border-bottom: 1px solid var(--surface-2)">
+            <a href="#" style="display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--muted)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M5 12l6 6M5 12l6-6"></path></svg>Changelog</a>
+            <span style="flex: 1"></span>
+            <x-import component-from-global-scope="Lort.Button" variant="ghost">Preview</x-import>
+            <x-import component-from-global-scope="Lort.Button" variant="primary" trailing-icon="chevronDown">Publish</x-import>
+            <div style="flex: 1 1 60%; display: flex; min-height: 17px"><span style="font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px"><x-import component-from-global-scope="Lort.Icon" name="check" size="{{14}}" stroke-width="{{2.6}}"></x-import>Saved</span></div>
+            <button aria-label="More actions" style="all: unset; cursor: pointer; box-sizing: border-box; width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; color: var(--ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M18 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0"></path></svg></button>
+          </div>
+        </div>
+        <div style="position: relative; width: 375px; height: 600px; box-sizing: border-box; overflow: hidden; background: var(--ground); border: 1px solid var(--border)">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border-bottom: 1px solid var(--surface-2)">
+            <a href="#" style="display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--muted)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M5 12l6 6M5 12l6-6"></path></svg>Changelog</a>
+            <span style="flex: 1"></span>
+            <x-import component-from-global-scope="Lort.Button" variant="ghost">Preview</x-import>
+            <x-import component-from-global-scope="Lort.Button" variant="primary" trailing-icon="chevronDown" aria-expanded="true">Publish</x-import>
+            <div style="flex: 1 1 60%; display: flex; min-height: 17px"><span style="font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px"><x-import component-from-global-scope="Lort.Icon" name="check" size="{{14}}" stroke-width="{{2.6}}"></x-import>Saved</span></div>
+            <button aria-label="More actions" style="all: unset; cursor: pointer; box-sizing: border-box; width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center; color: var(--ink)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M11 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0M18 12a1 1 0 1 0 2 0a1 1 0 1 0-2 0"></path></svg></button>
+          </div>
+          <div role="dialog" aria-label="Publish" style="position: absolute; right: 12px; top: 58px; z-index: 30; width: 340px; max-height: 537px; overflow-y: auto; padding: 8px; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-float)">
+          <p style="margin: 0; padding: 6px 10px 8px; font-size: 12px; color: var(--muted)">Goes live at <span style="font-weight: 600; color: var(--ink)">/changelog/dark-mode-is-here-plus-faster</span></p>
+          <div class="pub-row">
+            <span style="color: var(--muted); margin-top: 2px"><x-import component-from-global-scope="Lort.Icon" name="arrowUp" size="{{18}}"></x-import></span>
+            <span><b style="display: block; font-size: 14px">Publish now</b><span style="font-size: 12px; color: var(--muted)">Goes live and emails 412 verified subscribers, and 3 more about what shipped.</span></span>
+          </div>
+          <div class="pub-row on" aria-expanded="true">
+            <span style="color: var(--muted); margin-top: 2px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM16 3v4M8 3v4M4 11h16"></path></svg></span>
+            <span><b style="display: block; font-size: 14px">Schedule…</b><span style="font-size: 12px; color: var(--muted)">Pick a day and time.</span></span>
+          </div>
+          <div style="padding: 8px 10px 4px">
+            <div role="application" aria-label="Calendar" style="position: relative">
+              <div style="display: flex; align-items: center; justify-content: center; height: 28px; padding: 0 28px; font-size: 14px; font-weight: 500">October 2026</div>
+              <button class="cal-nav" aria-label="Go to the previous month" style="left: 0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"></path></svg></button>
+              <button class="cal-nav" aria-label="Go to the next month" style="right: 0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6l-6 6"></path></svg></button>
+              <div class="cal-head" aria-hidden="true">
+                <span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span>
+              </div>
+              <div class="cal-grid" role="grid" aria-label="October 2026">
+                <sc-for list="{{days}}" as="d" hint-placeholder-count="35"><span class="{{d.cls}}" aria-selected="{{d.sel}}">{{d.n}}</span></sc-for>
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px">
+              <div role="group" aria-label="At" style="display: flex; align-items: center; height: 36px; box-sizing: border-box; padding: 0 12px; border-radius: 999px; background: var(--ground); border: 1px solid var(--border); font-size: 14px">
+                <span style="color: var(--muted); padding-right: 6px">At</span>
+                <input class="seg" aria-label="Hour" inputmode="numeric" value="09" placeholder="HH">
+                <span aria-hidden="true" style="color: var(--muted)">:</span>
+                <input class="seg" aria-label="Minute" inputmode="numeric" value="00" placeholder="MM">
+              </div>
+              <x-import component-from-global-scope="Lort.Button" variant="primary" size="sm">Schedule for 21 Oct</x-import>
+            </div>
+            <p style="margin: 8px 0 0; font-size: 12px; color: var(--muted)">Times are in your time zone (Europe/London).</p>
+          </div>
+          <div style="margin-top: 6px; padding: 12px 10px 6px; border-top: 1px solid var(--border)">
+            <label style="display: flex; gap: 10px; align-items: flex-start; font-size: 12px; color: var(--ink-2); cursor: pointer">
+              <span class="lt-check" aria-hidden="true" style="background: var(--primary); border-color: var(--primary); color: var(--on-primary); margin-top: 1px"><x-import component-from-global-scope="Lort.Icon" name="check" size="{{12}}" stroke-width="{{3}}"></x-import></span>
+              <span>Also mark the 2 attached requests as Completed when it goes live</span>
+            </label>
+            <p style="margin: 4px 0 0 26px; font-size: 12px; color: var(--muted)">Dark mode for the editor, Search is slow with a big journal</p>
+          </div>
+        </div>
+        </div>
       </section>
     </main>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1950}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2780}}'>
 class Component extends DCLogic {
   renderVals() {
     // October 2026, weeks from Monday: the grid shows 28–30 Sep and 1 Nov, and days before today are disabled.

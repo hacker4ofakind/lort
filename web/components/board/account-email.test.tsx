@@ -40,6 +40,7 @@ beforeEach(() => {
   failWith = null
   notify = {}
   patches = []
+  vi.mocked(toast).mockClear()
   vote.mockReset().mockResolvedValue({ voted: true, votes: 1 })
   pb.authStore.clear()
   let current = person()
@@ -276,12 +277,16 @@ describe("Your profile", () => {
     expect(toggle("Changelog")).not.toBeChecked()
     await waitFor(() => expect(patches).toEqual([{ emails: { changelog: false } }]))
     expect(screen.getByLabelText("Name")).toHaveValue("Mara B")
+    // Said inside the dialog, not in a toast: on a phone a toast covers the switches.
+    expect(await screen.findByText("Saved")).toBeInTheDocument()
+    expect(toast).not.toHaveBeenCalled()
 
     await waitFor(() => expect(toggle("It shipped")).toHaveAttribute("aria-busy", "false"))
     failWith = 500
     await userEvent.click(toggle("It shipped"))
     await waitFor(() => expect(toggle("It shipped")).toBeChecked())
     expect(toast).toHaveBeenLastCalledWith("Something went wrong on our end. Try again in a moment.")
+    expect(screen.queryByText("Saved")).toBeNull()
 
     failWith = null
     await userEvent.click(screen.getByRole("button", { name: "Save" }))

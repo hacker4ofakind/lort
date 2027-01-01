@@ -227,7 +227,7 @@ The public site carries the owner's brand: app name, logo and primary colour. "L
 - **Account menu** (opened from the avatar): name and email, "Your profile", "Dashboard" for team members, and Sign out.
 - **Profile dialog** ("Your profile"):
   - Name and avatar.
-  - Notification switches for "It shipped", "Changelog" and "Replies from the team", each saved when it's flipped, hidden when email is off.
+  - Notification switches for "It shipped", "Changelog" and "Replies from the team", each saved when it's flipped, with "Saved" beside the group's heading (a toast would cover the switches on a phone), hidden when email is off.
   - Sign out.
 
 ### 5.2 Suggest something (modal)
@@ -280,7 +280,7 @@ Three collapsible columns (Planned, In progress, Completed) with drag-and-drop b
 ### 6.4 Changelog (`/dashboard/changelog` and `/dashboard/changelog/<id>`)
 - **List:** title, labels, state ("Draft · edited 2 min ago", "Scheduled · 21 Oct, 09:00", "Published · 9 Oct"), attached request count, author. Filters for state and label. "New post".
 - **Editor:**
-  - Tiptap v3 storing markdown. It autosaves (debounced 1 s) and shows "Saved".
+  - Tiptap v3 storing markdown. It autosaves (debounced 1 s) and shows "Saved". On phones that sits on a second row with the "…" menu, kept while it's empty, so the buttons and an open menu don't move.
   - There's a slash menu for heading, bulleted list, numbered list, image, quote, code and divider.
   - The cover image dropzone says "Add a cover image". The cover is also the share image; without one, Lort draws a card from the title.
   - Label toggles: New, Improved, Fixed.
@@ -291,7 +291,7 @@ Three collapsible columns (Planned, In progress, Completed) with drag-and-drop b
   - A draft that was never touched (no title, text, cover, images, labels or requests, and never scheduled) is deleted when the editor closes. Edits that haven't saved yet are sent first, and while they can't be the editor asks before leaving. A second window's stale save is refused with a Reload option.
   - The clean-up waits for the editor to actually go (React StrictMode's remount doesn't trigger it) and is conditional: it deletes through `DELETE /api/collections/changelogs/records/<id>?ifUntouched=<revision>`, which the server refuses with 409 unless the post is still a draft, never scheduled or published, at the revision that window last saw. Another window's work is never removed by an idle one. An explicit Delete sends no such condition.
   - A field the server refuses (a body over 100 000 characters, say) is kept as unsaved work: its error stays in the save state, other fields keep saving, and Publish, Schedule and leaving the page stop or ask until it is edited or discarded.
-- **Publish menu:**
+- **Publish menu** (on a short screen it scrolls inside itself):
   - **Publish now** says who gets emailed: "Goes live and emails N verified subscribers" (until email ships, "Goes live on the changelog straight away.").
   - **Schedule…** opens a calendar plus a 24-hour time picker in the admin's time zone ("Schedule for 21 Oct").
   - The checkbox "Also mark the N attached requests as Completed when it goes live" completes them at publish time without the 60-second delay. The request lists, roadmap, detail pages, queues and counts the dashboard has cached are refreshed when requests were completed.
