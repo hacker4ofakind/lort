@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -624,5 +625,87 @@ func TestPostsSayTheyDidIt(t *testing.T) {
 	s.complete(s.request("Offline mode"))
 	if !slices.Equal(rec.causes, []requests.Cause{requests.ByPost, requests.ByTeam}) {
 		t.Errorf("causes = %v", rec.causes)
+	}
+}
+
+// A post's emails still waiting must not swallow a later completion of a request they name.
+func TestLeavingCompletedTakesTheRequestOffWaitingEmails(t *testing.T) {
+	t.Parallel()
+	s := newStage(t)
+	r := s.request("Dark mode", s.ben)
+	s.publish(s.draft("News", r))
+	s.now = s.now.Add(fanOutDelay)
+	s.q.RunDue() // the fan-out; its emails wait for the next run
+	s.reopen(r)
+	if n := s.complete(r); n != 2 {
+		t.Errorf("completing again tells %d", n)
+	}
+	_, err := s.requests.UndoComplete(r.Id)
+	s.must(err)
+	s.after(2 * time.Minute)
+	s.expect("undone", "ana: News", "ben: News", "luk: News")
+	if strings.Contains(s.lastTo("ben"), "Dark mode") {
+		t.Errorf("the post still names it:\n%s", s.lastTo("ben"))
+	}
+}
+
+func TestAPostThatReachesNobodyStaysDue(t *testing.T) {
+	t.Parallel()
+	s := newStage(t)
+	for _, u := range []*core.Record{s.ana, s.ben, s.luk} {
+		s.update(t, u, dbx.Params{"verified": false})
+	}
+	p := s.draft("News")
+	s.publish(p)
+	s.after(fanOutDelay)
+	s.unpublish(p)
+	s.update(t, s.ben, dbx.Params{"verified": true})
+	s.publish(p)
+	s.after(2 * time.Minute)
+	s.expect("the first to be verified", "ben: News")
+}
+
+// A job claimed just before a newer publish or unpublish must leave the work to the newer one.
+func TestAClaimedFanOutThatWasSupersededDoesNothing(t *testing.T) {
+	t.Parallel()
+	s := newStage(t)
+	r := s.request("Dark mode", s.ben)
+	p := s.draft("News", r)
+	s.publish(p)
+	run := func(what string, run func(core.App, jobs.Job, payload) error, key string, pl payload) {
+		t.Helper()
+		data, err := json.Marshal(pl)
+		s.must(err)
+		before := s.count("jobs")
+		err = s.s.inTransaction(run).Run(t.Context(), jobs.Job{ID: "claimed", Key: key, Payload: data})
+		var skip jobs.Skip
+		if !errors.As(err, &skip) || s.count("jobs") != before {
+			t.Errorf("%s: %v, %d new jobs", what, err, s.count("jobs")-before)
+		}
+	}
+	claimed := payload{Requests: []string{r.Id}}
+	run("the fan-out of an earlier publish", s.s.fanOut, postKey(p.Id), payload{Post: p.Id})
+	s.unpublish(p)
+	s.publish(p)
+	run("the fallback after a republish", s.s.announce, completedKey(p.Id), claimed)
+	s.unpublish(p)
+	run("the fallback of an earlier unpublish", s.s.announce, completedKey(p.Id), claimed)
+}
+
+func TestTurningTheChangelogOffLeavesTheShippedEmail(t *testing.T) {
+	t.Parallel()
+	s := newStage(t)
+	r := s.request("Dark mode", s.ben)
+	p := s.draft("News", r)
+	s.publish(p)
+	s.now = s.now.Add(fanOutDelay)
+	s.q.RunDue() // the fan-out; its emails wait for the next run
+	s.update(t, s.ben, dbx.Params{"notify": `{"changelog":false}`})
+	s.after(0)
+	s.expect("what shipped, without the post", "ana: News", "luk: News", "ben: “Dark mode” shipped")
+	owing, err := owedPost(s.app, p.Id)
+	s.must(err)
+	if !owing[notice{s.ben.Id, p.Id}] {
+		t.Error("the post counts as sent")
 	}
 }

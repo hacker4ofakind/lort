@@ -47,17 +47,31 @@ func setDayLimit(app core.App, n int, at string) error {
 
 func forgetDayLimit(app core.App) error { return setDayLimit(app, 0, "") }
 
+// noteAccount records that emails go through another account from now on.
+func noteAccount(app core.App, at string) error {
+	_, err := app.NonconcurrentDB().Update("settings", dbx.Params{"emailAccountAt": at}, nil).Execute()
+	return err
+}
+
 // onResend reports whether emails go through Resend, whichever way it was set up.
 func (s *Service) onResend() bool { return s.current.Load().host == ResendHost }
 
 // inDay counts the emails that went out in the provider's day and says when there will be fewer
 // than line. Resend's day is the UTC calendar day; for everyone else (Google Workspace, Amazon
-// SES) it is the last 24 hours.
+// SES) it is the last 24 hours. Emails sent before the account changed don't count.
 func (s *Service) inDay(line int) (sent int, below time.Time, err error) {
 	now := s.q.Now().UTC()
 	start := now.Add(-24 * time.Hour)
 	if s.onResend() {
 		start = now.Truncate(24 * time.Hour)
+	}
+	ends := start.Add(24 * time.Hour) // of Resend's day
+	r, err := settingsRecord(s.app)
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	if since := r.GetDateTime("emailAccountAt").Time(); since.After(start) {
+		start = since
 	}
 	// The jobs table remembers through a restart. Successes that sent nothing have a lastError.
 	query := func(cols string) *dbx.SelectQuery {
@@ -68,7 +82,7 @@ func (s *Service) inDay(line int) (sent int, below time.Time, err error) {
 		return 0, time.Time{}, err
 	}
 	if s.onResend() || sent < line || line < 1 {
-		return sent, start.Add(24 * time.Hour), nil
+		return sent, ends, nil
 	}
 	// Once the line-th newest email is a day old, fewer than line are left.
 	var at string

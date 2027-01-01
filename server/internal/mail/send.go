@@ -169,6 +169,7 @@ func (s *Service) QueueInvite(app core.App, superuser, inviter *core.Record) err
 // mailTo is an email ready to be written: who gets it and what it is about.
 type mailTo struct {
 	to      string
+	as      string // the kind of email to write, when it isn't the job's
 	path    string // the page the button opens, with its token (account emails)
 	inviter string // who sent the invite
 
@@ -322,6 +323,9 @@ func (s *Service) deliver(ctx context.Context, kind, job string, m mailTo) error
 	b, err := s.brand()
 	if err != nil {
 		return err
+	}
+	if m.as != "" {
+		kind = m.as
 	}
 	c, err := compose(kind, b, m)
 	if err != nil {

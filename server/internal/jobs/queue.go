@@ -266,6 +266,14 @@ func (q *Queue) HasWaiting(app core.App, key string) (bool, error) {
 	return n > 0, err
 }
 
+// HasQueued reports whether a job with this key is waiting to run. A handler asks it whether a
+// newer job has been added behind its own, which is no longer queued.
+func (q *Queue) HasQueued(app core.App, key string) (bool, error) {
+	var n int
+	err := app.DB().Select("COUNT(*)").From("jobs").Where(dbx.HashExp{"key": key, "state": "queued"}).Row(&n)
+	return n > 0, err
+}
+
 // CancelKey cancels the queued jobs with this key. A job already running finishes.
 func (q *Queue) CancelKey(app core.App, key string) (int, error) {
 	return exec(app, `UPDATE jobs SET state = 'cancelled', updated = {:now} WHERE state = 'queued' AND [[key]] = {:key}`,

@@ -323,3 +323,30 @@ func TestStatusCountsTheExpiredAndTheSubscribers(t *testing.T) {
 		t.Errorf("a week later: %+v", st)
 	}
 }
+
+// Emails that went out through another provider say nothing about this one's limit.
+func TestTheDayLimitCountsOnlyTheCurrentAccount(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.now = at(12)
+	w.sentBefore(t, 100, at(9))
+	in := w.input()
+	in.Host = "localhost"
+	if _, err := w.s.Save(t.Context(), in); err != nil {
+		t.Fatal(err)
+	}
+	w.now = at(13)
+	w.sentBefore(t, 30, at(13))
+	w.hit(t, "550 5.4.5 Daily user sending limit exceeded")
+	if n := w.limit(t); n != 30 {
+		t.Errorf("learned %d", n)
+	}
+	// Saving the same account again keeps the count.
+	if _, err := w.s.Save(t.Context(), in); err != nil {
+		t.Fatal(err)
+	}
+	w.hit(t, "550 5.4.5 Daily user sending limit exceeded")
+	if n := w.limit(t); n != 30 {
+		t.Errorf("after saving again, learned %d", n)
+	}
+}

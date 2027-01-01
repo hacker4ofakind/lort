@@ -13,11 +13,12 @@ import (
 // Everything about a notification is checked again right before it is sent: days can pass in
 // between. A check that fails ends the job without an email.
 var (
-	errOffNow    = jobs.Skip{Reason: "email is off"}
-	errUnwanted  = jobs.Skip{Reason: "they no longer get this kind of email, or can't open the request"}
-	errNothing   = jobs.Skip{Reason: "there is nothing left to tell them"}
-	errPostGone  = jobs.Skip{Reason: "the post isn't published any more"}
-	errReplyGone = jobs.Skip{Reason: "the reply is gone"}
+	errOffNow     = jobs.Skip{Reason: "email is off"}
+	errUnwanted   = jobs.Skip{Reason: "they no longer get this kind of email, or can't open the request"}
+	errNothing    = jobs.Skip{Reason: "there is nothing left to tell them"}
+	errPostGone   = jobs.Skip{Reason: "the post isn't published any more"}
+	errSuperseded = jobs.Skip{Reason: "a newer publish or unpublish took over"}
+	errReplyGone  = jobs.Skip{Reason: "the reply is gone"}
 )
 
 // lookUp finds a record, or nil when it is gone.
@@ -113,7 +114,16 @@ func (s *Service) prepareChangelog(j jobs.Job, p payload) (mailTo, error) {
 	if r == nil || r.GetString("state") != changelog.Published {
 		return m, errPostGone
 	}
-	if err := s.stillIn(KindChangelog, who{User: p.User}); err != nil {
+	if err := s.stillIn(KindChangelog, who{User: p.User}); errors.Is(err, errUnwanted) {
+		// Changelog emails switched off since this was queued still leaves what shipped. The post
+		// stays unsent.
+		shipped, err := s.prepareShipped(j, p)
+		if errors.Is(err, errNothing) {
+			return shipped, errUnwanted
+		}
+		shipped.as = kindShipped
+		return shipped, err
+	} else if err != nil {
 		return m, err
 	}
 	waiting, err := carried(s.app, j.ID, aboutPost)

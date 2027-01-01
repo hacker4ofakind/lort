@@ -7,6 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/hook"
+
 	"github.com/hacker4ofakind/lort/server/internal/testutil"
 )
 
@@ -86,6 +90,21 @@ func TestEmailSwitchesAreTheOwners(t *testing.T) {
 			t.Errorf("%s = %d", bad, s)
 		}
 	}
+	// A name saved while a switch waited its turn stays.
+	f.app.OnRecordUpdateRequest("users").Bind(&hook.Handler[*core.RecordRequestEvent]{Id: "meanwhile", Priority: -1, Func: func(e *core.RecordRequestEvent) error {
+		if _, err := e.App.DB().Update("users", dbx.Params{"name": "Mara B"}, dbx.HashExp{"id": f.mara.Id}).Execute(); err != nil {
+			return err
+		}
+		return e.Next()
+	}})
+	if s, b := patch(`{"emails":{"changelog":true}}`); s != 200 || !strings.Contains(b, `"name":"Mara B"`) {
+		t.Errorf("a switch: %d %s", s, b)
+	}
+	if u, _ := f.app.FindRecordById("users", f.mara.Id); u.GetString("name") != "Mara B" {
+		t.Errorf("the switch put the name back to %q", u.GetString("name"))
+	}
+	f.app.OnRecordUpdateRequest("users").Unbind("meanwhile")
+
 	// Hidden fields sent directly are ignored.
 	before := f.mara.GetString("unsubscribeToken")
 	if s, _ := patch(`{"unsubscribeToken":"mine","notify":{"shipped":false}}`); s != 200 {

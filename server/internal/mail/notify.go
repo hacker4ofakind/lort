@@ -120,8 +120,10 @@ func (s *Service) Completed(tx core.App, request, actor *core.Record, cause requ
 
 // Uncompleted cancels the emails that still wait when a request stops being Completed.
 func (s *Service) Uncompleted(tx core.App, requestID string) error {
-	_, err := s.q.CancelPrefix(tx, "shipped:"+requestID+":")
-	return err
+	if _, err := s.q.CancelPrefix(tx, "shipped:"+requestID+":"); err != nil {
+		return err
+	}
+	return dropWaiting(tx, requestID)
 }
 
 // completedBy are the requests a post has completed so far.
@@ -282,6 +284,15 @@ func (s *Service) inTransaction(run func(tx core.App, j jobs.Job, p payload) err
 			if !s.On() {
 				return errOffNow
 			}
+			// Publishing and unpublishing cancel only jobs that still wait. This one may have been
+			// claimed just before, and then the newer job does the work, at its own time.
+			newer, err := s.q.HasQueued(tx, j.Key)
+			if err != nil {
+				return err
+			}
+			if newer {
+				return errSuperseded
+			}
 			return run(tx, j, p)
 		})
 	}}
@@ -310,7 +321,8 @@ func (s *Service) fanOut(tx core.App, _ jobs.Job, p payload) error {
 	if err := s.tellShipped(tx, post.Id, r.shipped); err != nil {
 		return err
 	}
-	if !r.due {
+	// A round that reached nobody starts no 7 days: the first to be verified should still get it.
+	if !r.due || len(r.post) == 0 {
 		return nil
 	}
 	return setPost(tx, post.Id, dbx.Params{"lastEmailedAt": stamp(s.q.Now())})
@@ -318,6 +330,13 @@ func (s *Service) fanOut(tx core.App, _ jobs.Job, p payload) error {
 
 // announce tells people about requests whose post never came back.
 func (s *Service) announce(tx core.App, j jobs.Job, p payload) error {
+	post := j.Key[len(completedKey("")):]
+	// Published again since this job was claimed: the post's own emails cover its requests.
+	if r, err := lookUp(tx, "changelogs", post); err != nil {
+		return err
+	} else if r != nil && r.GetString("state") == changelog.Published {
+		return errSuperseded
+	}
 	ids, err := completedOnly(tx, p.Requests)
 	if err != nil {
 		return err
@@ -330,7 +349,7 @@ func (s *Service) announce(tx core.App, j jobs.Job, p payload) error {
 	if err != nil {
 		return err
 	}
-	return s.tellShipped(tx, j.Key[len(completedKey("")):], people)
+	return s.tellShipped(tx, post, people)
 }
 
 func (s *Service) tellShipped(tx core.App, post string, people news) error {

@@ -117,6 +117,15 @@ func onUserUpdate(e *core.RecordRequestEvent) error {
 	defer func() { e.App = outer }()
 	return outer.RunInTransaction(func(tx core.App) error {
 		e.App = tx
+		// A switch saves this record, loaded before the write lock was ours. Read it again, or it
+		// would put back a name or picture saved meanwhile.
+		if _, sent := info.Body["emails"]; sent && len(info.Body) == 1 {
+			fresh, err := tx.FindRecordById("users", e.Record.Id)
+			if err != nil {
+				return err
+			}
+			e.Record = fresh
+		}
 		if err := mail.ApplySwitches(tx, e.Record, changes); err != nil {
 			return err
 		}

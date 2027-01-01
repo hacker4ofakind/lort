@@ -615,3 +615,12 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 
 **Checks**
 - `chromium_headless_shell-1260` is installed now, so plain `pnpm e2e` works and the temporary config under `Differences in execution` isn't needed.
+
+## Differences after review rounds
+
+**Round 1**
+- Notices (Key Decisions, "Who was told what"): leaving Completed now deletes the request's unsent notices (`dropWaiting` in `notices.go`), so emails still waiting stop naming it and the next completion queues its own.
+- Changelog: a fan-out that queues no post email leaves `lastEmailedAt` alone. A `notify` job does nothing when a newer one with its key is queued (`jobs.Queue.HasQueued`), and `notify.completed` does nothing while its post is published.
+- Sending: a `mail.changelog` job whose person has switched the changelog off goes out as the shipped email when they still want requests it carried (`mailTo.as`). The post's notice stays unsent.
+- Reserve: new field `settings.emailAccountAt`, set when a save changes the server, username or key. Emails sent before it don't count toward the daily limit.
+- Profile: an update that holds only `emails` saves a record read inside the transaction.

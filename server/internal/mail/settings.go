@@ -279,7 +279,16 @@ func (s *Service) Save(ctx context.Context, in Input) (Status, error) {
 		log.Printf("The mail server check failed: %v", err)
 		return Status{}, explain(err, next.resend())
 	}
-	if err := s.store(next, forgetDayLimit); err != nil {
+	// Another server, username or key may be another account, with a limit of its own.
+	changed := saved != nil && (saved.host != next.host || saved.username != next.username || saved.password != next.password)
+	if err := s.store(next, func(tx core.App) error {
+		if changed {
+			if err := noteAccount(tx, stamp(s.q.Now())); err != nil {
+				return err
+			}
+		}
+		return forgetDayLimit(tx)
+	}); err != nil {
 		return Status{}, err
 	}
 	s.recovered(kindCheck)

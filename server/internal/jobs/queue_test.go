@@ -663,7 +663,9 @@ func TestCleanupOfThousandsIsQuickAndKeepsEachLanesLatestSuccess(t *testing.T) {
 	if err := f.q.Cleanup(); err != nil {
 		t.Fatal(err)
 	}
-	if took := time.Since(began); took > 2*time.Second {
+	// One pass over the table takes about a second under -race on a CI runner; one query per row
+	// takes far longer than this.
+	if took := time.Since(began); took > 10*time.Second {
 		t.Errorf("took %v", took)
 	}
 	left, err := f.app.FindAllRecords("jobs")

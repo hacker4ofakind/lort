@@ -316,6 +316,9 @@ func ensureSettings(app core.App) error {
 		// The provider's daily limit as Lort met it, and when (mail/reserve.go). 0 means not known.
 		&core.NumberField{Name: "emailDayLimit", OnlyInt: true},
 		&core.DateField{Name: "emailDayLimitAt"},
+		// Since when emails go through the account that is set up now: older ones don't count
+		// toward its daily limit.
+		&core.DateField{Name: "emailAccountAt"},
 	)
 	// The favicon is the logo's 64x64 thumb. Set on existing boards too: add() skips fields that exist.
 	c.Fields.GetByName("logo").(*core.FileField).Thumbs = []string{"64x64"}
