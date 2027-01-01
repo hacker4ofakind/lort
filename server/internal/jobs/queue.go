@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"runtime/debug"
 	"slices"
 	"sync"
@@ -69,13 +70,26 @@ func (p Pause) Error() string { return errText(p.Err, p.Reason) }
 func (p Pause) Unwrap() error { return p.Err }
 
 // Limit is an error that fails the job for good sooner than Backoff would: after MaxAttempts tries.
+// OwnFault says the failure is this job's alone (a dead address, say), so it counts neither in
+// FailedLastHour nor in Broken.
 type Limit struct {
 	MaxAttempts int
+	OwnFault    bool
 	Err         error
 }
 
 func (l Limit) Error() string { return errText(l.Err, "failed") }
 func (l Limit) Unwrap() error { return l.Err }
+
+// Hold is an error that keeps the lane's jobs of priority From and higher numbers waiting until
+// Until, while more urgent ones go on. The job goes back in its old place, with no attempt used.
+type Hold struct {
+	Until  time.Time
+	From   int
+	Reason string
+}
+
+func (h Hold) Error() string { return errText(nil, h.Reason) }
 
 // Skip is an error that ends the job as done without its work having happened, because it is no
 // longer needed. It doesn't count as a success for Broken.
@@ -96,6 +110,8 @@ type LaneStatus struct {
 	PausedUntil    time.Time
 	PauseReason    string // "" when the lane isn't paused
 	FailedLastHour int    // failed attempts, since the last start or Reset
+	HeldUntil      time.Time
+	HoldReason     string // "" when nothing is held
 }
 
 // lane is a lane's in-memory state, guarded by Queue.mu. A restart forgets it, which costs one
@@ -104,6 +120,7 @@ type lane struct {
 	pausedUntil time.Time
 	reason      string
 	pausedBy    string // the job that caused the latest pause
+	held        Hold
 	failures    []time.Time
 	resets      int // counts Reset calls, so a try that began before one can't pause the lane again
 }
@@ -253,6 +270,18 @@ func (q *Queue) CancelKey(app core.App, key string) (int, error) {
 		dbx.Params{"now": q.now(), "key": key})
 }
 
+// CancelPrefix cancels the queued jobs whose key starts with prefix. Jobs already running finish.
+// It matches a range of keys, so the index is used and "_" in an id is no wildcard.
+func (q *Queue) CancelPrefix(app core.App, prefix string) (int, error) {
+	if prefix == "" {
+		return 0, errors.New("jobs: CancelPrefix needs a prefix")
+	}
+	last := len(prefix) - 1
+	end := prefix[:last] + string(rune(prefix[last]+1)) // every prefix ends in ":"
+	return exec(app, `UPDATE jobs SET state = 'cancelled', updated = {:now} WHERE state = 'queued' AND [[key]] >= {:from} AND [[key]] < {:end}`,
+		dbx.Params{"now": q.now(), "from": prefix, "end": end})
+}
+
 // CancelLane cancels every queued and running job in a lane. A try already under way finishes,
 // and is saved if it ends the job, but it is never queued again.
 func (q *Queue) CancelLane(app core.App, lane string) (int, error) {
@@ -260,7 +289,7 @@ func (q *Queue) CancelLane(app core.App, lane string) (int, error) {
 		dbx.Params{"now": q.now(), "lane": lane})
 }
 
-// Reset clears a lane's pause and failure count. With retryNow, jobs waiting for a retry or for
+// Reset clears a lane's pause, hold and failure count. With retryNow, jobs waiting for a retry or for
 // the pause to end run at once. Jobs scheduled for later that were never tried keep their time.
 func (q *Queue) Reset(name string, retryNow bool) error {
 	q.mu.Lock()
@@ -294,17 +323,20 @@ func (q *Queue) Lane(name string) LaneStatus {
 	if now.Before(l.pausedUntil) {
 		st.PausedUntil, st.PauseReason = l.pausedUntil, l.reason
 	}
+	if now.Before(l.held.Until) {
+		st.HeldUntil, st.HoldReason = l.held.Until, l.held.Reason
+	}
 	l.failures = slices.DeleteFunc(l.failures, func(t time.Time) bool { return now.Sub(t) >= time.Hour })
 	st.FailedLastHour = len(l.failures)
 	return st
 }
 
-// Broken reports whether a job in the lane failed for good (not by expiring) and none has
-// succeeded since. It reads the table, so it survives a restart.
+// Broken reports whether a job in the lane failed for good (not by expiring, and not by its own
+// fault) and none has succeeded since. It reads the table, so it survives a restart.
 func (q *Queue) Broken(name string) (bool, error) {
 	var broken bool
 	err := q.app.DB().NewQuery(`SELECT EXISTS (
-			SELECT 1 FROM jobs WHERE lane = {:lane} AND state = 'failed' AND lastError != {:expired}
+			SELECT 1 FROM jobs WHERE lane = {:lane} AND state = 'failed' AND lastError != {:expired} AND ownFault = FALSE
 			AND updated > COALESCE((SELECT MAX(updated) FROM jobs WHERE lane = {:lane} AND state = 'done' AND lastError = ''), ''))`).
 		Bind(dbx.Params{"lane": name, "expired": expired}).Row(&broken)
 	return broken, err
@@ -429,17 +461,25 @@ type row struct {
 	Payload   string         `db:"payload"`
 	Attempts  int            `db:"attempts"`
 	ExpiresAt types.DateTime `db:"expiresAt"`
+	OwnFault  bool           `db:"-"` // the latest failure was the job's own
 }
 
 // claim marks the lane's next due job as running. It is one statement on the single writing
 // connection, so two workers can't get the same job.
 func (q *Queue) claim(name string) (*row, error) {
+	below := math.MaxInt32
+	q.mu.Lock()
+	if held := q.lanes[name].held; q.Now().Before(held.Until) {
+		below = held.From
+	}
+	q.mu.Unlock()
 	var rows []row
 	err := q.app.NonconcurrentDB().NewQuery(`UPDATE jobs SET state = 'running', updated = {:now} WHERE id = (
 			SELECT id FROM jobs WHERE state = 'queued' AND lane = {:lane} AND runAt <= {:now} AND (expiresAt = '' OR expiresAt > {:now})
+				AND priority < {:below}
 			ORDER BY priority, runAt, created, rowid LIMIT 1
 		) RETURNING id, kind, [[key]], payload, attempts, expiresAt`).
-		Bind(dbx.Params{"now": q.now(), "lane": name}).All(&rows)
+		Bind(dbx.Params{"now": q.now(), "lane": name, "below": below}).All(&rows)
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -486,6 +526,21 @@ func (q *Queue) settle(name string, h Handler, r *row, resets int, err error) {
 	}
 
 	now := q.Now()
+	var hold Hold
+	if errors.As(err, &hold) {
+		if soonest := now.Add(pollEvery); hold.Until.Before(soonest) {
+			hold.Until = soonest // or this job would be claimed again at once, for ever
+		}
+		q.mu.Lock()
+		if l := q.lanes[name]; l.resets == resets {
+			l.held = hold
+		}
+		q.mu.Unlock()
+		q.finish(r, "queued", r.Attempts, "", time.Time{})
+		return
+	}
+	var limit Limit
+	ownFault := errors.As(err, &limit) && limit.OwnFault
 	var pause Pause
 	pausing := errors.As(err, &pause)
 	counts := !pausing || pause.CountAttempt
@@ -499,7 +554,7 @@ func (q *Queue) settle(name string, h Handler, r *row, resets int, err error) {
 	stale := l.resets != resets // the lane was reset during this try, so it says nothing about now
 	repeat := l.pausedBy == r.ID
 	if !stale {
-		if counts {
+		if counts && !ownFault {
 			l.failures = append(l.failures, now)
 		}
 		if pausing {
@@ -518,8 +573,8 @@ func (q *Queue) settle(name string, h Handler, r *row, resets int, err error) {
 		}
 	}
 	if counts {
-		var limit Limit
-		if attempts > len(h.Backoff) || (errors.As(err, &limit) && attempts >= limit.MaxAttempts) {
+		r.OwnFault = ownFault
+		if attempts > len(h.Backoff) || (limit.MaxAttempts > 0 && attempts >= limit.MaxAttempts) {
 			q.finish(r, "failed", attempts, err.Error(), time.Time{})
 			return
 		}
@@ -551,8 +606,8 @@ func (q *Queue) finish(r *row, state string, attempts int, lastError string, run
 	if rs := []rune(lastError); len(rs) > maxError {
 		lastError = string(rs[:maxError])
 	}
-	p := dbx.Params{"id": r.ID, "state": state, "attempts": attempts, "lastError": lastError, "now": q.now()}
-	query := `UPDATE jobs SET state = {:state}, attempts = {:attempts}, lastError = {:lastError}, updated = {:now}`
+	p := dbx.Params{"id": r.ID, "state": state, "attempts": attempts, "lastError": lastError, "ownFault": state == "failed" && r.OwnFault, "now": q.now()}
+	query := `UPDATE jobs SET state = {:state}, attempts = {:attempts}, lastError = {:lastError}, ownFault = {:ownFault}, updated = {:now}`
 	where := " WHERE id = {:id}"
 	if state == "queued" {
 		where += " AND state = 'running'" // CancelLane may have cancelled it during the try
@@ -563,7 +618,7 @@ func (q *Queue) finish(r *row, state string, attempts int, lastError string, run
 		const newer = `state = 'running' AND payload != {:payload}`
 		query = `UPDATE jobs SET state = CASE WHEN ` + newer + ` THEN 'queued' ELSE {:state} END,
 			attempts = CASE WHEN ` + newer + ` THEN 0 ELSE {:attempts} END,
-			lastError = CASE WHEN ` + newer + ` THEN '' ELSE {:lastError} END, updated = {:now}`
+			lastError = CASE WHEN ` + newer + ` THEN '' ELSE {:lastError} END, ownFault = {:ownFault}, updated = {:now}`
 		p["payload"] = r.Payload
 	}
 	var err error

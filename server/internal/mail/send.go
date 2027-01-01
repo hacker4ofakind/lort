@@ -22,6 +22,11 @@ import (
 const (
 	priorityUrgent = 0 // reset and invite
 	priorityVerify = 1
+
+	// Notifications. A reply can't wait for days behind a changelog.
+	priorityReply     = 10
+	priorityShipped   = 11
+	priorityChangelog = 12
 )
 
 const (
@@ -47,6 +52,10 @@ type payload struct {
 	Superuser string `json:"superuser,omitempty"`
 	Inviter   string `json:"inviter,omitempty"`
 	Revision  string `json:"revision,omitempty"` // of the password a reset or invite would replace
+
+	Requests []string `json:"requests,omitempty"`
+	Post     string   `json:"post,omitempty"`
+	Comment  string   `json:"comment,omitempty"`
 }
 
 // revision changes whenever r's password does. It is a hash, so it can't sign anything.
@@ -68,8 +77,9 @@ func outdated(tx core.App, r *core.Record) (bool, error) {
 var errPasswordChanged = jobs.Skip{Reason: "the password has changed since it was asked for"}
 
 func (s *Service) registerJobs() {
-	for kind, prepare := range map[string]func(payload) (mailTo, error){
+	for kind, prepare := range map[string]func(jobs.Job, payload) (mailTo, error){
 		kindVerify: s.prepareVerify, kindReset: s.prepareReset, kindInvite: s.prepareInvite,
+		kindShipped: s.prepareShipped, kindChangelog: s.prepareChangelog, kindReply: s.prepareReply,
 	} {
 		s.q.Handle(kind, jobs.Handler{Lane: Lane, Backoff: backoff, Run: func(ctx context.Context, j jobs.Job) error {
 			return s.run(ctx, j, prepare)
@@ -154,9 +164,28 @@ func (s *Service) QueueInvite(app core.App, superuser, inviter *core.Record) err
 	})
 }
 
-// mailTo is an email ready to be written: who gets it, the page its button opens (with the
-// token) and, for an invite, who sent it.
-type mailTo struct{ to, path, inviter string }
+// mailTo is an email ready to be written: who gets it and what it is about.
+type mailTo struct {
+	to      string
+	path    string // the page the button opens, with its token (account emails)
+	inviter string // who sent the invite
+
+	stop     Kind   // what the unsubscribe link stops; empty for account emails
+	token    string // of the unsubscribe links
+	requests []request
+	post     *post
+	reply    *reply
+	sent     func() error // runs once the email was accepted
+}
+
+type (
+	request struct {
+		id, title string
+		own       bool // the recipient suggested it
+	}
+	post  struct{ title, slug, body, excerpt, cover string } // cover is a path on the board
+	reply struct{ name, body string }
+)
 
 // find loads a record an email is about. A deleted one means there's nothing left to send.
 func (s *Service) find(collection, id string) (*core.Record, error) {
@@ -167,7 +196,7 @@ func (s *Service) find(collection, id string) (*core.Record, error) {
 	return r, err
 }
 
-func (s *Service) prepareVerify(p payload) (mailTo, error) {
+func (s *Service) prepareVerify(_ jobs.Job, p payload) (mailTo, error) {
 	u, err := s.find("users", p.User)
 	if err != nil {
 		return mailTo{}, err
@@ -179,7 +208,7 @@ func (s *Service) prepareVerify(p payload) (mailTo, error) {
 	return mailTo{to: u.Email(), path: team.VerifyPath + token}, err
 }
 
-func (s *Service) prepareReset(p payload) (mailTo, error) {
+func (s *Service) prepareReset(_ jobs.Job, p payload) (mailTo, error) {
 	u, err := s.find("users", p.User)
 	if err != nil {
 		return mailTo{}, err
@@ -194,7 +223,7 @@ func (s *Service) prepareReset(p payload) (mailTo, error) {
 	return mailTo{to: u.Email(), path: team.ResetPath + token}, err
 }
 
-func (s *Service) prepareInvite(p payload) (mailTo, error) {
+func (s *Service) prepareInvite(_ jobs.Job, p payload) (mailTo, error) {
 	su, err := s.find(core.CollectionNameSuperusers, p.Superuser)
 	if err != nil {
 		return mailTo{}, err
@@ -215,7 +244,7 @@ func (s *Service) prepareInvite(p payload) (mailTo, error) {
 
 // run is every email job: check that the email is still wanted, write it, send it, and tell the
 // queue what a failure means for the rest of the lane.
-func (s *Service) run(ctx context.Context, j jobs.Job, prepare func(payload) (mailTo, error)) error {
+func (s *Service) run(ctx context.Context, j jobs.Job, prepare func(jobs.Job, payload) (mailTo, error)) error {
 	if !s.On() {
 		return jobs.Skip{Reason: "email is off"}
 	}
@@ -223,13 +252,18 @@ func (s *Service) run(ctx context.Context, j jobs.Job, prepare func(payload) (ma
 	if err := json.Unmarshal(j.Payload, &p); err != nil {
 		return jobs.Limit{MaxAttempts: 1, Err: err}
 	}
-	m, err := prepare(p)
+	m, err := prepare(j, p)
 	if err != nil {
 		return err
 	}
-	if err := s.deliver(ctx, j.Kind, m); err != nil {
+	if err := s.deliver(ctx, j.Kind, j.ID, m); err != nil {
 		log.Printf("Couldn't send %s job %s: %v", j.Kind, j.ID, err)
 		return s.steer(j, err)
+	}
+	if m.sent != nil {
+		if err := m.sent(); err != nil { // it did go out, so it mustn't go out again
+			log.Printf("Couldn't note that %s job %s was sent: %v", j.Kind, j.ID, err)
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -267,22 +301,27 @@ func (s *Service) steer(j jobs.Job, err error) error {
 	case classRefused:
 		return jobs.Limit{MaxAttempts: refusedTries, Err: err}
 	case classRecipient:
+		tries := len(backoff) + 1 // the full backoff
 		if permanent {
-			return jobs.Limit{MaxAttempts: refusedTries, Err: err}
+			tries = refusedTries
 		}
+		return jobs.Limit{MaxAttempts: tries, OwnFault: true, Err: err}
 	}
 	return err
 }
 
-// deliver writes one email and hands it to the mail server.
-func (s *Service) deliver(ctx context.Context, kind string, m mailTo) error {
+// deliver writes one email and hands it to the mail server. job is the id of its job, "" for none.
+func (s *Service) deliver(ctx context.Context, kind, job string, m mailTo) error {
 	b, err := s.brand()
 	if err != nil {
 		return err
 	}
-	c, err := compose(kind, b, m.path, m.inviter)
+	c, err := compose(kind, b, m)
 	if err != nil {
 		return err
+	}
+	if m.stop != "" {
+		c.id = job // so a duplicate after a crash is recognisable as the same message
 	}
 	cfg := s.current.Load()
 	msg, err := buildMessage(b.BoardName(), cfg.from, m.to, c, time.Now())
@@ -339,7 +378,7 @@ func (s *Service) SendTest(ctx context.Context, to string) error {
 	if soon {
 		return errTestTooSoon
 	}
-	if err := s.deliver(ctx, kindTest, mailTo{to: to}); err != nil {
+	if err := s.deliver(ctx, kindTest, "", mailTo{to: to}); err != nil {
 		log.Printf("The test email failed: %v", err)
 		return explain(err, s.current.Load().resend())
 	}

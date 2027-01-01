@@ -19,6 +19,33 @@
 </tr>
 <tr>
 <td style="background-color:#ffffff;border-radius:18px;padding:28px 28px 24px;">
+{{- if .Reason}}
+<div style="word-break:break-word;overflow-wrap:anywhere;">
+{{- if .Intro}}
+<p style="margin:0 0 12px;font-size:17px;line-height:26px;">{{.Intro}}</p>
+{{- end}}
+{{- range .Requests}}
+<p style="margin:0 0 8px;font-size:17px;line-height:26px;font-weight:600;"><a href="{{.Link}}" style="color:#1e1a18;text-decoration:underline;">{{.Title}}</a></p>
+{{- end}}
+{{- if .Title}}
+<p style="margin:{{if .Requests}}28px{{else}}0{{end}} 0 12px;{{if .Post}}font-size:24px;line-height:31px;{{else}}font-size:17px;line-height:26px;{{end}}font-weight:700;">{{.Title}}</p>
+{{- end}}
+{{- if .Cover}}
+<img src="{{.Cover}}" alt="" width="424" style="display:block;width:100%;max-width:100%;height:auto;border:0;border-radius:10px;margin:0 0 16px;">
+{{- end}}
+{{- if .Lines}}
+<p style="margin:0;font-size:16px;line-height:25px;color:#4a413c;">{{range $i, $l := .Lines}}{{if $i}}<br>{{end}}{{$l}}{{end}}</p>
+{{- end}}
+{{.Body}}
+</div>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 0;">
+<tr>
+<td align="center" bgcolor="{{.ButtonColor}}" style="background-color:{{.ButtonColor}};border-radius:999px;">
+<a href="{{.Link}}" style="display:inline-block;padding:12px 24px;font-size:16px;line-height:22px;font-weight:600;color:{{.ButtonText}};text-decoration:none;border-radius:999px;">{{.Button}}</a>
+</td>
+</tr>
+</table>
+{{- else}}
 <p style="margin:0;font-size:17px;line-height:26px;">{{.Intro}}</p>
 {{- if .Link}}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0;">
@@ -33,10 +60,14 @@
 {{- if .Note}}
 <p style="margin:20px 0 0;font-size:15px;line-height:23px;color:#4a413c;">{{.Note}}</p>
 {{- end}}
+{{- end}}
 </td>
 </tr>
 <tr>
 <td style="padding:20px 4px 0;font-size:13px;line-height:20px;color:#655b55;">
+{{- if .Reason}}
+{{.Reason}}<br><a href="{{.Stop}}" style="color:#655b55;">Stop these emails</a> &nbsp;·&nbsp; <a href="{{.StopAll}}" style="color:#655b55;">Stop all emails</a><br><br>
+{{- end}}
 Sent by the {{.BoardName}}. <a href="{{.Board}}" style="color:#655b55;">Go to the board</a>
 </td>
 </tr>

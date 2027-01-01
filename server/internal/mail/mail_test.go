@@ -215,7 +215,7 @@ func TestTheVerificationEmailNeverShowsTheName(t *testing.T) {
 
 func TestUmlautsEmojiAndLineBreaksInNames(t *testing.T) {
 	name := "Grüße 🎉 für alle"
-	c, err := compose(kindReset, brand{AppName: name + "\r\nBcc: spam@example.com", Board: board, Color: "#cc3a6d"}, "/x", "")
+	c, err := compose(kindReset, brand{AppName: name + "\r\nBcc: spam@example.com", Board: board, Color: "#cc3a6d"}, mailTo{path: "/x"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestButtonContrast(t *testing.T) {
 
 func TestLogoOnlyWhenItIsAPNG(t *testing.T) {
 	html := func(logo string) string {
-		c, err := compose(kindVerify, brand{AppName: "Driftnote", Board: board, Logo: logo, Color: "#cc3a6d"}, "/verify?token=x", "")
+		c, err := compose(kindVerify, brand{AppName: "Driftnote", Board: board, Logo: logo, Color: "#cc3a6d"}, mailTo{path: "/verify?token=x"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -299,6 +299,10 @@ func TestClassify(t *testing.T) {
 		{failed(stepDial, errors.New("refused")), classConnection},
 		{failed(stepData, io.ErrUnexpectedEOF), classConnection},
 		{at(stepTo, 550, "No such user"), classRefused},
+		{at(stepTo, 550, "5.1.1 No such user"), classRecipient},
+		{at(stepTo, 450, "4.1.10 Recipient has null MX"), classRecipient},
+		{at(stepFrom, 550, "5.1.1 Unknown sender"), classRefused},
+		{at(stepTo, 550, "5.1.8 Bad sender"), classRefused},
 		{at(stepData, 554, "Looks like spam"), classRefused},
 		{at(stepTo, 450, "Try later"), classOther},
 		{errors.New("disk full"), classOther},

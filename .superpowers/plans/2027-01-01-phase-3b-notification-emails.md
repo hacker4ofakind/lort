@@ -258,7 +258,7 @@ func (s *Service) Unsubscribe(token string, k Kind) error // ErrBadLink, ErrBadK
 
 **Done when:** `go test ./...` passes.
 
-- [ ] Task 1 complete
+- [x] Task 1 complete
 
 ### Task 2: The three emails
 **Files:** `server/internal/mail/{render,message,send,markdown,notify}.go`, `templates/*`, `server/internal/changelog/excerpt.go`
@@ -282,7 +282,7 @@ func (s *Service) Unsubscribe(token string, k Kind) error // ErrBadLink, ErrBadK
 
 **Done when:** `go test ./internal/mail ./internal/changelog` passes.
 
-- [ ] Task 2 complete
+- [x] Task 2 complete
 
 ### Task 3: What sends them
 **Files:** `server/internal/mail/{notify,settings}.go`, `server/internal/requests/service.go`, `server/internal/changelog/{service,lifecycle}.go`, `server/internal/hooks/hooks.go`, `server/internal/api/{changelog,api}.go`, `server/main.go`

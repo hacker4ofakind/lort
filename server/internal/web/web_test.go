@@ -243,7 +243,7 @@ func TestTokenPages(t *testing.T) {
 			},
 		}).Test(t)
 	}
-	for _, path := range []string{"/verify", "/verify/", "/reset-password", "/dashboard/invite"} {
+	for _, path := range []string{"/verify", "/verify/", "/reset-password", "/dashboard/invite", "/unsubscribe", "/api/lort/unsubscribe"} {
 		get(path+"?token=SECRETTOKEN", 200, "no-referrer")
 		get(path+"?token=SECRETTOKEN&fail=1", 500, "")
 	}

@@ -13,11 +13,27 @@ const (
 
 // Cleanup deletes finished jobs: done after 7 days, failed and cancelled after 30. Each lane
 // keeps its latest success, because Broken compares older failures with it.
+//
+// The latest successes are read once, first: looking them up for every old row would hold up all
+// other writes for seconds after a big changelog.
 func (q *Queue) Cleanup() error {
-	_, err := exec(q.app, `DELETE FROM jobs WHERE
-			(state = 'done' AND updated < {:done} AND NOT (lastError = '' AND updated = (
-				SELECT MAX(d.updated) FROM jobs d WHERE d.lane = jobs.lane AND d.state = 'done' AND d.lastError = '')))
-			OR (state IN ('failed', 'cancelled') AND updated < {:failed})`,
-		dbx.Params{"done": stamp(q.Now().Add(-keepDone)), "failed": stamp(q.Now().Add(-keepFailed))})
+	var latest []struct {
+		ID      string `db:"id"`
+		Updated string `db:"updated"`
+	}
+	// With MAX, SQLite takes the other columns from the row that holds it.
+	err := q.app.DB().NewQuery(`SELECT id, MAX(updated) AS updated FROM jobs WHERE state = 'done' AND lastError = '' GROUP BY lane`).All(&latest)
+	if err != nil {
+		return err
+	}
+	keep := make([]any, len(latest))
+	for i, r := range latest {
+		keep[i] = r.ID
+	}
+	old := func(d time.Duration) string { return stamp(q.Now().Add(-d)).String() }
+	_, err = q.app.NonconcurrentDB().Delete("jobs", dbx.Or(
+		dbx.And(dbx.HashExp{"state": "done"}, dbx.NewExp("updated < {:done}", dbx.Params{"done": old(keepDone)}), dbx.NotIn("id", keep...)),
+		dbx.And(dbx.In("state", "failed", "cancelled"), dbx.NewExp("updated < {:failed}", dbx.Params{"failed": old(keepFailed)})),
+	)).Execute()
 	return err
 }

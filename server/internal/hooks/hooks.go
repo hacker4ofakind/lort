@@ -9,6 +9,7 @@ import (
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 
+	"github.com/hacker4ofakind/lort/server/internal/mail"
 	"github.com/hacker4ofakind/lort/server/internal/requests"
 	"github.com/hacker4ofakind/lort/server/internal/status"
 	"github.com/hacker4ofakind/lort/server/internal/team"
@@ -18,6 +19,7 @@ import (
 func Register(app core.App, svc *requests.Service) {
 	requests.BindStatusTime(app)
 	app.OnRecordCreateRequest("users").BindFunc(onUserCreate)
+	app.OnRecordUpdateRequest("users").BindFunc(onUserUpdate)
 	app.OnRecordCreateRequest("requests").BindFunc(func(e *core.RecordRequestEvent) error {
 		return onRequestCreate(e, svc)
 	})
@@ -84,6 +86,35 @@ func onUserCreate(e *core.RecordRequestEvent) error {
 		e.Record.Set("name", team.NameFromEmail(e.Record.Email()))
 	}
 	return e.Next()
+}
+
+// onUserUpdate saves the profile's email switches. They come as "emails", which is no field of
+// the record: notify is hidden, and PocketBase drops hidden fields from what people send. Without
+// them it still reads notify again: a save writes every column, so saving a name could otherwise
+// undo an unsubscribe made a moment ago.
+func onUserUpdate(e *core.RecordRequestEvent) error {
+	info, err := e.RequestInfo()
+	if err != nil {
+		return err
+	}
+	if _, direct := info.Body["notify"]; direct && e.HasSuperuserAuth() {
+		return e.Next()
+	}
+	var changes map[mail.Kind]bool
+	if raw, sent := info.Body["emails"]; sent {
+		if changes, err = mail.Switches(raw); err != nil {
+			return e.BadRequestError(err.Error(), nil)
+		}
+	}
+	outer := e.App
+	defer func() { e.App = outer }()
+	return outer.RunInTransaction(func(tx core.App) error {
+		e.App = tx
+		if err := mail.ApplySwitches(tx, e.Record, changes); err != nil {
+			return err
+		}
+		return e.Next()
+	})
 }
 
 func rejectBanned(e *core.RecordRequestEvent) error {

@@ -103,11 +103,11 @@ func secure(h http.Header, hsts bool, path string) {
 	}
 }
 
-// holdsToken reports whether path is a page whose address carries a sign-in secret (the link
-// from a verification, reset or invite email).
+// holdsToken reports whether path is an address that carries a secret (the link from a
+// verification, reset or invite email, or an unsubscribe link).
 func holdsToken(path string) bool {
 	switch strings.TrimRight(path, "/") {
-	case "/verify", "/reset-password", "/dashboard/invite":
+	case "/verify", "/reset-password", "/dashboard/invite", "/unsubscribe", "/api/lort/unsubscribe":
 		return true
 	}
 	return false

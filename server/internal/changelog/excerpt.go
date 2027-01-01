@@ -13,7 +13,12 @@ import (
 // excerptMax is the longest excerpt in runes, before the ellipsis.
 const excerptMax = 220
 
-var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM))
+// NewMarkdown is the one parser setup for posts; the changelog emails add their own rendering.
+func NewMarkdown(opts ...goldmark.Option) goldmark.Markdown {
+	return goldmark.New(append([]goldmark.Option{goldmark.WithExtensions(extension.GFM)}, opts...)...)
+}
+
+var markdown = NewMarkdown()
 
 // Excerpt is the plain text of a post's paragraphs and list items, in order, for the changelog
 // list and link previews. Headings, code blocks, images and tables are left out; link and inline

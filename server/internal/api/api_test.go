@@ -12,6 +12,7 @@ import (
 	"github.com/hacker4ofakind/lort/server/internal/api"
 	"github.com/hacker4ofakind/lort/server/internal/changelog"
 	"github.com/hacker4ofakind/lort/server/internal/config"
+	"github.com/hacker4ofakind/lort/server/internal/hooks"
 	"github.com/hacker4ofakind/lort/server/internal/jobs"
 	"github.com/hacker4ofakind/lort/server/internal/mail"
 	"github.com/hacker4ofakind/lort/server/internal/requests"
@@ -31,8 +32,8 @@ type fixture struct {
 
 func newFixture(t testing.TB) *fixture {
 	app := testutil.NewApp(t)
-	requests.BindStatusTime(app)
 	svc := requests.New(app)
+	hooks.Register(app, svc)
 	changelog.Bind(app)
 	cl := changelog.New(app)
 	siteCfg := site.NewCache(app)

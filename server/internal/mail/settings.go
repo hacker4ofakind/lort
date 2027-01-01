@@ -103,6 +103,8 @@ func NewService(app core.App, q *jobs.Queue, baseURL string, appName func() stri
 		s.remember(e.App)
 		return err
 	})
+	app.OnRecordCreate("users").BindFunc(giveToken)
+	app.OnRecordEnrich("users").BindFunc(showOwnSwitches)
 	s.registerJobs()
 	return s
 }
