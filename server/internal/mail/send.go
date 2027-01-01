@@ -56,6 +56,7 @@ type payload struct {
 	Requests []string `json:"requests,omitempty"`
 	Post     string   `json:"post,omitempty"`
 	Comment  string   `json:"comment,omitempty"`
+	RoundAt  string   `json:"roundAt,omitempty"` // fan-out time, only for a new changelog round
 }
 
 // revision changes whenever r's password does. It is a hash, so it can't sign anything.
@@ -248,7 +249,8 @@ func (s *Service) prepareInvite(_ jobs.Job, p payload) (mailTo, error) {
 // run is every email job: check that the email is still wanted, write it, send it, and tell the
 // queue what a failure means for the rest of the lane.
 func (s *Service) run(ctx context.Context, j jobs.Job, prepare func(jobs.Job, payload) (mailTo, error)) error {
-	if !s.On() {
+	cfg := s.current.Load()
+	if !cfg.on {
 		return errOffNow
 	}
 	var p payload
@@ -256,7 +258,7 @@ func (s *Service) run(ctx context.Context, j jobs.Job, prepare func(jobs.Job, pa
 		return jobs.Limit{MaxAttempts: 1, Err: err}
 	}
 	if notification(j.Kind) {
-		if err := s.hold(); err != nil {
+		if err := s.hold(cfg); err != nil {
 			return err
 		}
 	}
@@ -264,8 +266,11 @@ func (s *Service) run(ctx context.Context, j jobs.Job, prepare func(jobs.Job, pa
 	if err != nil {
 		return err
 	}
-	if err := s.deliver(ctx, j.Kind, j.ID, m); err != nil {
+	if err := s.deliver(ctx, cfg, j.Kind, j.ID, m); err != nil {
 		log.Printf("Couldn't send %s job %s: %v", j.Kind, j.ID, err)
+		if s.current.Load().account != cfg.account {
+			return err
+		}
 		return s.steer(j, err)
 	}
 	if m.sent != nil {
@@ -319,7 +324,7 @@ func (s *Service) steer(j jobs.Job, err error) error {
 }
 
 // deliver writes one email and hands it to the mail server. job is the id of its job, "" for none.
-func (s *Service) deliver(ctx context.Context, kind, job string, m mailTo) error {
+func (s *Service) deliver(ctx context.Context, cfg *setup, kind, job string, m mailTo) error {
 	b, err := s.brand()
 	if err != nil {
 		return err
@@ -334,7 +339,6 @@ func (s *Service) deliver(ctx context.Context, kind, job string, m mailTo) error
 	if m.stop != "" {
 		c.id = job // so a duplicate after a crash is recognisable as the same message
 	}
-	cfg := s.current.Load()
 	msg, err := buildMessage(b.BoardName(), cfg.from, m.to, c, time.Now())
 	if err != nil {
 		return err
@@ -342,9 +346,14 @@ func (s *Service) deliver(ctx context.Context, kind, job string, m mailTo) error
 	if err := s.waitTurn(ctx); err != nil {
 		return err
 	}
+	if job != "" {
+		if err := s.q.SetScope(job, cfg.account); err != nil {
+			return err
+		}
+	}
 	err = s.smtp.send(ctx, cfg.server, cfg.from, m.to, msg, sendTimeout)
 	if err != nil && classify(err) == classLimit {
-		if err := s.learnDayLimit(err); err != nil {
+		if err := s.learnDayLimit(cfg, err); err != nil {
 			log.Printf("Couldn't note the provider's daily limit: %v", err)
 		}
 	}
@@ -383,7 +392,8 @@ func (s *Service) brand() (brand, error) {
 
 // SendTest sends the test email right away, outside the queue.
 func (s *Service) SendTest(ctx context.Context, to string) error {
-	if !s.On() {
+	cfg := s.current.Load()
+	if !cfg.on {
 		return errOff
 	}
 	s.mu.Lock()
@@ -395,19 +405,23 @@ func (s *Service) SendTest(ctx context.Context, to string) error {
 	if soon {
 		return errTestTooSoon
 	}
-	if err := s.deliver(ctx, kindTest, "", mailTo{to: to}); err != nil {
+	if err := s.deliver(ctx, cfg, kindTest, "", mailTo{to: to}); err != nil {
 		log.Printf("The test email failed: %v", err)
-		return explain(err, s.current.Load().resend())
+		return explain(err, cfg.resend())
 	}
 	// Only a test past the known limit shows that the limit went up. One below it proves nothing,
 	// and forgetting then would spend what is kept for password resets.
-	if beyond, err := s.beyondDayLimit(); err != nil {
+	if beyond, err := s.beyondDayLimit(cfg); err != nil {
 		log.Printf("Couldn't check the provider's daily limit: %v", err)
 	} else if beyond {
-		if err := forgetDayLimit(s.app); err != nil {
+		if err := setDayLimit(s.app, 0, "", dbx.HashExp{"emailAccount": cfg.account}); err != nil {
 			log.Printf("Couldn't clear the provider's daily limit: %v", err)
 		}
 	}
-	s.recovered(kindTest)
+	if s.current.Load().account == cfg.account {
+		s.recovered(kindTest, cfg.account)
+	} else if err := s.q.RecordDone(s.app, Lane, jobs.Spec{Kind: kindTest, Scope: cfg.account}); err != nil {
+		log.Printf("Couldn't note that the test email went out: %v", err)
+	}
 	return nil
 }

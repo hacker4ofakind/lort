@@ -73,8 +73,9 @@ type Status struct {
 // setup is a complete email configuration.
 type setup struct {
 	server
-	on   bool
-	from string
+	on      bool
+	from    string
+	account string // durable id, rotated when the SMTP endpoint or credentials change
 }
 
 // resend reports whether these are the Resend preset's details. "Other SMTP" may point at
@@ -135,8 +136,14 @@ func greetingName(host string) string {
 
 func (s *Service) remember(app core.App) {
 	c := app.Settings().SMTP
+	account := ""
+	if r, err := settingsRecord(app); err == nil {
+		account = r.GetString("emailAccount")
+	} else {
+		log.Printf("Couldn't read the SMTP account id: %v", err)
+	}
 	s.current.Store(&setup{on: c.Enabled, from: app.Settings().Meta.SenderAddress,
-		server: server{host: c.Host, port: c.Port, username: c.Username, password: c.Password}})
+		server: server{host: c.Host, port: c.Port, username: c.Username, password: c.Password}, account: account})
 }
 
 // On reports whether email is set up and switched on.
@@ -279,19 +286,10 @@ func (s *Service) Save(ctx context.Context, in Input) (Status, error) {
 		log.Printf("The mail server check failed: %v", err)
 		return Status{}, explain(err, next.resend())
 	}
-	// Another server, username or key may be another account, with a limit of its own.
-	changed := saved != nil && (saved.host != next.host || saved.username != next.username || saved.password != next.password)
-	if err := s.store(next, func(tx core.App) error {
-		if changed {
-			if err := noteAccount(tx, stamp(s.q.Now())); err != nil {
-				return err
-			}
-		}
-		return forgetDayLimit(tx)
-	}); err != nil {
+	if err := s.store(next, forgetDayLimit); err != nil {
 		return Status{}, err
 	}
-	s.recovered(kindCheck)
+	s.recovered(kindCheck, "")
 	return s.Status()
 }
 
@@ -315,6 +313,9 @@ func (s *Service) store(next setup, also func(tx core.App) error) error {
 			return err
 		}
 		r.Set("emailConfigured", true)
+		if next.server != s.current.Load().server {
+			r.Set("emailAccount", core.GenerateDefaultRandomId())
+		}
 		if err := tx.Save(r); err != nil {
 			return err
 		}
@@ -327,13 +328,13 @@ func (s *Service) store(next setup, also func(tx core.App) error) error {
 
 // recovered tells the queue that sending works now: it clears the pause and the warnings, and
 // runs waiting retries at once. how is what showed it: kindCheck or kindTest.
-func (s *Service) recovered(how string) {
+func (s *Service) recovered(how, account string) {
 	s.forget()
-	for lane, kind := range map[string]string{Lane: how, LaneNotify: kindCheck} {
+	for lane, spec := range map[string]jobs.Spec{Lane: {Kind: how, Scope: account}, LaneNotify: {Kind: kindCheck}} {
 		if err := s.q.Reset(lane, true); err != nil {
 			log.Printf("Couldn't restart the waiting emails: %v", err)
 		}
-		if err := s.q.RecordDone(s.app, lane, kind); err != nil {
+		if err := s.q.RecordDone(s.app, lane, spec); err != nil {
 			log.Printf("Couldn't note that email works again: %v", err)
 		}
 	}

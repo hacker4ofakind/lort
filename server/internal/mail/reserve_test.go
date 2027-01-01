@@ -12,6 +12,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/hacker4ofakind/lort/server/internal/jobs"
+	"github.com/hacker4ofakind/lort/server/internal/testutil"
 )
 
 const dailyReply = "450 You have exceeded your daily email sending quota."
@@ -31,7 +32,8 @@ func (w *world) sentBefore(t *testing.T, n int, at time.Time) {
 	t.Helper()
 	err := w.app.RunInTransaction(func(tx core.App) error {
 		for range n {
-			if _, err := tx.DB().Insert("jobs", dbx.Params{"id": core.GenerateDefaultRandomId(), "kind": kindShipped, "lane": Lane, "state": "done", "created": stamp(at), "updated": stamp(at)}).Execute(); err != nil {
+			if _, err := tx.DB().Insert("jobs", dbx.Params{"id": core.GenerateDefaultRandomId(), "kind": kindShipped, "lane": Lane,
+				"state": "done", "scope": w.s.current.Load().account, "created": stamp(at), "updated": stamp(at)}).Execute(); err != nil {
 				return err
 			}
 		}
@@ -58,7 +60,7 @@ func (w *world) hit(t *testing.T, reply string) {
 
 func (w *world) limit(t *testing.T) int {
 	t.Helper()
-	n, err := w.s.dayLimit()
+	n, err := w.s.dayLimit(w.s.current.Load())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +253,7 @@ func TestWhatClearsTheDayLimit(t *testing.T) {
 	learned := func(t *testing.T, sentToday int) *world {
 		w := newWorld(t)
 		w.now = at(12)
-		if err := setDayLimit(w.app, 100, stamp(w.now)); err != nil {
+		if err := setDayLimit(w.app, 100, stamp(w.now), nil); err != nil {
 			t.Fatal(err)
 		}
 		w.sentBefore(t, sentToday, at(9))
@@ -348,5 +350,56 @@ func TestTheDayLimitCountsOnlyTheCurrentAccount(t *testing.T) {
 	w.hit(t, "550 5.4.5 Daily user sending limit exceeded")
 	if n := w.limit(t); n != 30 {
 		t.Errorf("after saving again, learned %d", n)
+	}
+}
+
+func TestInFlightSMTPUsesItsOriginalAccount(t *testing.T) {
+	for _, reply := range []string{"", dailyReply} {
+		t.Run(fmt.Sprintf("quota=%t", reply != ""), func(t *testing.T) {
+			w := newWorld(t)
+			w.now = at(12)
+			w.sentBefore(t, 40, at(9))
+			old := w.s.current.Load()
+			in := w.input()
+			next := testutil.NewSMTP(t)
+			in.Port = next.Port
+			switched := make(chan error, 1)
+			w.sink.SetReply(func(step, _ string) string {
+				if step != "DATA" {
+					return ""
+				}
+				_, err := w.s.Save(t.Context(), in)
+				switched <- err
+				return reply
+			})
+			w.verify(t, w.person(t, "switch@example.com"))
+			w.q.RunDue()
+			select {
+			case err := <-switched:
+				if err != nil {
+					t.Fatal(err)
+				}
+			default:
+				t.Fatal("did not reach SMTP DATA")
+			}
+			current := w.s.current.Load()
+			if current.account == old.account {
+				t.Fatal("changing only the SMTP port kept the original account")
+			}
+			// A refused email can retry through the new account; only that delivery counts there.
+			if sent, _, err := w.s.inDay(current, 0); err != nil || sent != len(next.Mails()) {
+				t.Errorf("new account counted %d sends, want %d: %v", sent, len(next.Mails()), err)
+			}
+			if n := w.limit(t); n != 0 {
+				t.Errorf("new account learned %d", n)
+			}
+			want := 40
+			if reply == "" {
+				want++
+			}
+			if sent, _, err := w.s.inDay(old, 0); err != nil || sent != want {
+				t.Errorf("old account counted %d sends, want %d: %v", sent, want, err)
+			}
+		})
 	}
 }

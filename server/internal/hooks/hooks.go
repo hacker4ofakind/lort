@@ -96,19 +96,17 @@ func onUserCreate(e *core.RecordRequestEvent) error {
 }
 
 // onUserUpdate saves the profile's email switches. They come as "emails", which is no field of
-// the record: notify is hidden, and PocketBase drops hidden fields from what people send. Without
-// them it still reads notify again: a save writes every column, so saving a name could otherwise
-// undo an unsubscribe made a moment ago.
+// the record: notify is hidden, and PocketBase drops hidden fields from what people send. A save
+// writes every column, so merge the request into a fresh record under the write lock.
 func onUserUpdate(e *core.RecordRequestEvent) error {
 	info, err := e.RequestInfo()
 	if err != nil {
 		return err
 	}
-	if _, direct := info.Body["notify"]; direct && e.HasSuperuserAuth() {
-		return e.Next()
-	}
+	_, direct := info.Body["notify"]
+	direct = direct && e.HasSuperuserAuth()
 	var changes map[mail.Kind]bool
-	if raw, sent := info.Body["emails"]; sent {
+	if raw, sent := info.Body["emails"]; sent && !direct {
 		if changes, err = mail.Switches(raw); err != nil {
 			return e.BadRequestError(err.Error(), nil)
 		}
@@ -117,18 +115,20 @@ func onUserUpdate(e *core.RecordRequestEvent) error {
 	defer func() { e.App = outer }()
 	return outer.RunInTransaction(func(tx core.App) error {
 		e.App = tx
-		// A switch saves this record, loaded before the write lock was ours. Read it again, or it
-		// would put back a name or picture saved meanwhile.
-		if _, sent := info.Body["emails"]; sent && len(info.Body) == 1 {
-			fresh, err := tx.FindRecordById("users", e.Record.Id)
-			if err != nil {
-				return err
-			}
-			e.Record = fresh
-		}
-		if err := mail.ApplySwitches(tx, e.Record, changes); err != nil {
+		fresh, err := tx.FindRecordById(e.Collection, e.Record.Original().Id)
+		if err != nil {
 			return err
 		}
+		// PocketBase already filtered and normalized the submitted fields. Keep its prepared
+		// values (including uploads), and let the normal form validate and save the new record.
+		for _, field := range e.Collection.Fields {
+			name := field.GetName()
+			if _, sent := info.Body[name]; sent {
+				fresh.SetRaw(name, e.Record.GetRaw(name))
+			}
+		}
+		mail.ApplySwitches(fresh, changes)
+		e.Record = fresh
 		return e.Next()
 	})
 }

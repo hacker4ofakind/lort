@@ -105,6 +105,22 @@ func TestEmailSwitchesAreTheOwners(t *testing.T) {
 	}
 	f.app.OnRecordUpdateRequest("users").Unbind("meanwhile")
 
+	// A combined update should apply the submitted name and switch without restoring a stale
+	// avatar or any other field that wasn't submitted.
+	f.app.OnRecordUpdateRequest("users").Bind(&hook.Handler[*core.RecordRequestEvent]{Id: "meanwhile", Priority: -1, Func: func(e *core.RecordRequestEvent) error {
+		if _, err := e.App.DB().Update("users", dbx.Params{"emailVisibility": true}, dbx.HashExp{"id": f.mara.Id}).Execute(); err != nil {
+			return err
+		}
+		return e.Next()
+	}})
+	if s, b := patch(`{"name":"Mara C","emails":{"changelog":true}}`); s != 200 || !strings.Contains(b, `"name":"Mara C"`) {
+		t.Errorf("combined update: %d %s", s, b)
+	}
+	if u, err := f.app.FindRecordById("users", f.mara.Id); err != nil || !u.GetBool("emailVisibility") {
+		t.Errorf("combined update lost the concurrent change: %v", err)
+	}
+	f.app.OnRecordUpdateRequest("users").Unbind("meanwhile")
+
 	// Hidden fields sent directly are ignored.
 	before := f.mara.GetString("unsubscribeToken")
 	if s, _ := patch(`{"unsubscribeToken":"mine","notify":{"shipped":false}}`); s != 200 {

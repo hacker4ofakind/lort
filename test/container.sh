@@ -47,7 +47,13 @@ key() { (
 	set +o pipefail # tr gets SIGPIPE once head has its 32 characters
 	LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32
 ); }
-free_port() { echo $((20000 + RANDOM % 20000)); }
+# Let Docker bind an available port while it starts each container. Guessing a host port can
+# collide with another published port or a listener on the runner.
+host_port() {
+	local binding
+	binding=$(docker port "$1" "$2/tcp") || return
+	printf '%s\n' "${binding##*:}"
+}
 
 # envfile NAME LINES... writes an env file and prints its path.
 envfile() {
@@ -102,11 +108,11 @@ echo "Checking $image"
 
 # 1. A fresh volume with the proxy run line and every capability the line drops dropped.
 k1=$(key)
-port=$(free_port)
 env1=$(envfile one LORT_URL=http://localhost:4052 LORT_TLS=off "LORT_ENCRYPTION_KEY=$k1" \
 	LORT_ADMIN_EMAIL=check@lort.test LORT_ADMIN_PASSWORD=correcthorse-check)
-start proxy "$id-one" "$id-one" "$env1" "-p 127.0.0.1:$port:4052"
+start proxy "$id-one" "$id-one" "$env1" "-p 127.0.0.1::4052"
 volumes+=("$id-one")
+port=$(host_port "$id-one" 4052)
 if wait_healthy "$port"; then ok "starts with the run line on a fresh volume"; else
 	bad "starts with the run line on a fresh volume"
 	docker logs "$id-one" 2>&1 | tail -30
@@ -150,6 +156,7 @@ check "exits 0" test "$(docker inspect -f '{{.State.ExitCode}}' "$id-one")" = 0
 # 2. The same data, owned by root (as some hosts and hand restores leave it).
 docker run --rm --entrypoint sh -u 0 -v "$id-one:/data" "$image" -c 'chown -R 0:0 /data'
 docker start "$id-one" >/dev/null
+port=$(host_port "$id-one" 4052)
 check "starts on a root-owned volume" wait_healthy "$port"
 check "gives the volume back to uid 10001" test "$(uid_of "$id-one" /data/pb_data/data.db)" = 10001
 check "the top of the volume too" test "$(uid_of "$id-one" /data)" = 10001
@@ -158,6 +165,7 @@ docker stop "$id-one" >/dev/null
 # 2b. Only one restored subtree belongs to root; everything the entrypoint used to probe is fine.
 docker run --rm --entrypoint sh -u 0 -v "$id-one:/data" "$image" -c 	'mkdir -p /data/pb_data/storage/restored && echo x >/data/pb_data/storage/restored/pic.png && ln -sf /etc/hostname /data/pb_data/storage/link && chown -R 0:0 /data/pb_data/storage'
 docker start "$id-one" >/dev/null
+port=$(host_port "$id-one" 4052)
 check "starts with a root-owned subtree inside" wait_healthy "$port"
 check "gives the nested files back to uid 10001" test "$(uid_of "$id-one" /data/pb_data/storage/restored/pic.png)" = 10001
 check "without following a symlink out of the volume" test "$(docker exec "$id-one" stat -c %u /etc/hostname)" = 0
@@ -185,11 +193,10 @@ check "refuses HTTPS on localhost" refuses "LORT_TLS=off to try" LORT_URL=https:
 check "refuses HTTPS on an IP" refuses "has no domain" LORT_URL=https://203.0.113.9 LORT_TLS=auto "LORT_ENCRYPTION_KEY=$(key)"
 
 # 5. HTTPS mode binds 80 and 443 as uid 10001 with capabilities dropped.
-p80=$(free_port)
-p443=$(free_port)
 env_auto=$(envfile auto LORT_URL=https://lort-check.example.com LORT_TLS=auto "LORT_ENCRYPTION_KEY=$(key)")
-start https "$id-auto" "$id-auto" "$env_auto" "-p 127.0.0.1:$p80:80 -p 127.0.0.1:$p443:443"
+start https "$id-auto" "$id-auto" "$env_auto" "-p 127.0.0.1::80 -p 127.0.0.1::443"
 volumes+=("$id-auto")
+p80=$(host_port "$id-auto" 80)
 sleep 6
 check "HTTPS mode keeps running" test "$(docker inspect -f '{{.State.Running}}' "$id-auto")" = true
 check "and binds without permission errors" bash -c "! docker logs '$id-auto' 2>&1 | grep -qi 'permission denied'"
@@ -215,8 +222,8 @@ LORT_TLS=off
 LORT_ENCRYPTION_KEY=[A-Za-z0-9]{32}' <<<"$(cat "$work/.env")"
 check ".env holds no password" bash -c "! grep -q 'pw one' '$work/.env'"
 check "the wizard left the database to uid 10001" test "$(docker run --rm --entrypoint stat -v "$id-wiz:/data" "$image" -c %u /data/pb_data/data.db)" = 10001
-port2=$(free_port)
-start proxy "$id-wiz" "$id-wiz" "$(hostpath "$work/.env")" "-p 127.0.0.1:$port2:4052"
+start proxy "$id-wiz" "$id-wiz" "$(hostpath "$work/.env")" "-p 127.0.0.1::4052"
+port2=$(host_port "$id-wiz" 4052)
 check "the board starts with the wizard's .env" wait_healthy "$port2"
 check "the wizard's admin signs in" test "$(sign_in "$port2" me@example.test 'pw one $x')" = 200
 rerun=$(printf '\n\n' | docker run --rm -i --entrypoint lort -v "$(hostpath "$work"):/work" -v "$id-wiz:/data" "$image" \

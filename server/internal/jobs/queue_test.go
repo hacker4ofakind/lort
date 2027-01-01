@@ -154,7 +154,7 @@ func TestRetriesThenFails(t *testing.T) {
 	if b, _ := f.q.Broken("a"); !b {
 		t.Error("a skipped job isn't a success")
 	}
-	if err := f.q.RecordDone(f.app, "a", "test"); err != nil {
+	if err := f.q.RecordDone(f.app, "a", jobs.Spec{Kind: "test"}); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := f.q.Broken("a"); b {
