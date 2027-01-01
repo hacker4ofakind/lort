@@ -111,7 +111,7 @@ This is plan 2 of Phase 3. Plan 1 (`2026-12-30-phase-3a-email-foundation.md`) is
 - Comments are plain text with line breaks. Escape them and keep the breaks; don't run them through markdown.
 
 **Sending**
-- **Check again before every send**, and end as `jobs.Skip` if it no longer holds: email on, person still in the audience, request still Completed and openable, post still published, comment still there and not internal. For a list of requests, drop the ones that fail; skip the email only when none is left. A changelog email whose requests all fail still goes out as the plain post.
+- **Check again before every send**, and end as `jobs.Skip` if it no longer holds: email on, person still in the audience, request still Completed and openable, post still published, comment still there and not internal, and its parent comment still there and not internal, since the board leaves such a thread out. For a list of requests, drop the ones that fail; skip the email only when none is left. A changelog email whose requests all fail still goes out as the plain post.
 - A `mail.changelog` job whose person has since switched the changelog off goes out as the shipped email when they still want requests it carried (`mailTo.as`). The post's notice stays unsent.
 - Priorities: reply 10, shipped 11, changelog 12. A reply can't wait five days behind a changelog. Everything expires after **14 days** (owner's decision), about 1,260 emails on Resend's free plan. That is longer than the 7 days between rounds, but publishing again needs an unpublish first, which cancels what is left of the old round. Retries use the existing `backoff`.
 - **An expired notification is a lost email, so show it:** `GET /api/lort/email` counts the ones that expired in the last 7 days, and Settings says so.
@@ -407,7 +407,7 @@ func (s *Service) PostAudience(postID, actor string) (Audience, error) // the /a
 **Files:** `web/e2e/*`, `design/canvas/*`, `README.md`
 **Build:**
 - `mail-sink.mjs` also returns each message's headers.
-- **Don't wait out the minute in tests, and don't add a switch for it to the server.** A helper moves queued jobs' `runAt` to now through the superuser record API on `jobs`. `seedPerson` makes people already confirmed, so a late confirmation email can't add to a test's count.
+- **Don't wait out the minute in tests, and don't add a switch for it to the server.** A helper moves queued jobs' `runAt` to now through the superuser record API on `jobs`. `seedPerson` makes people already confirmed, so a late confirmation email can't add to a test's count. Wait for a menu's animation before clicking in it and for the layout to settle after a resize, and scroll a card into view before dragging it.
 - `notifications.spec.ts` turns email on and off again like `email.spec.ts`. Specs share one server, so they must not overlap.
 - Designs, on the live canvas and in `design/canvas/`: `P-Email` (the three emails, and a changelog one with shipped requests), a new `P-Profile` (the switches, and unconfirmed), a new `P-Unsubscribe` (ask, done, bad link), `D-Settings-Email` (lede, subscribers, held), `D-Changelog-Editor` (the publish sentences). `P-Auth`, `P-Changelog`, `D-Changelog`, `D-Roadmap` and `D-Settings` already show 3B; make them match the exact copy above. Add the new files to `design/canvas/README.md`.
 - README: what email covers, the reserve, and the status paragraph at the end.
@@ -587,11 +587,5 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 - Sending many emails over one SMTP session.
 - Resend's real wording at its limit (3A's MV-24) is still unconfirmed. If the log ever shows one that `limit` or the daily rule misses, add it.
 - Showing the team who was told what; `notices` only drives the rules above.
+- Known and left alone: an unpublish leaves the fan-out's `mail.shipped` jobs waiting; a send already on the wire keeps its old retry schedule; a job priority of `math.MaxInt32` or more (nothing uses one) would never be claimed; and a server-side save of a user loaded a moment before (confirming an address, joining the team) can overwrite an unsubscribe. Profile updates and unbans are covered.
 - The older bugs listed in 3A's "Left open".
-
-## Differences after review rounds
-
-**Extra review, asked for after the ban fix**
-- Replies: a reply whose parent comment is gone or internal isn't emailed, since the board leaves that thread out.
-- Not changed: an unpublish leaves the fan-out's `mail.shipped` jobs waiting, as planned. A send that was on the wire keeps its old retry schedule. A job priority of `math.MaxInt32` or more, which nothing uses, would never be claimed.
-- Not changed: an unsubscribe can still be overwritten by a server-side save of the same user that loaded the record a moment before (confirming an address, joining the team). Profile updates, unbans included, are covered by the round fixes.
