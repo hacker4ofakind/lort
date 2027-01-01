@@ -208,7 +208,7 @@ A reply by someone without a name uses `The team replied to …`.
 - Done: `You're unsubscribed` / `You won't get <what it names> from the <App> feedback board any more.` For all: `You won't get any more emails from the <App> feedback board, except ones you ask for, like a password reset.` Then `Changed your mind? Turn them back on in Your profile.` and `Back to the board`. With email off, the sentences about Your profile are left out.
 - Bad link, and at once when the token is missing or the kind isn't one of the four: `This link doesn't work` / `Sign in and choose your emails in Your profile.`
 
-**Your profile**, a group `Emails` (each switch saves by itself, `✓ Saved` beside the heading; a failure is a toast): `It shipped` / `When something you suggested or voted for is done.`; `Changelog` / `New posts about what the team shipped.`; `Replies from the team` / `When the team answers an idea you suggested or commented on.` While the address isn't confirmed, the existing row adds `You'll get these once it is.`
+**Your profile**, a group `Emails` (each switch saves by itself, `✓ Saved` beside the heading; a failure is a toast): `It shipped` / `When something you suggested or voted for is done.`; `Changelog` and `Replies from the team`, each a label with no description. While the address isn't confirmed, the existing row adds `You'll get these once it is.`
 
 **Other copy** (only when email is on, unless noted)
 - Completion toast: `Marked as completed · 61 people will be notified` (`1 person`; nothing added for 0). From the roadmap: `Marked “<Title>” as completed · 17 people will be notified`.
@@ -371,7 +371,7 @@ func (s *Service) PostAudience(postID, actor string) (Audience, error) // the /a
 **Build:**
 - `/unsubscribe` behaves like `/verify`: nothing happens until a button is pressed; only a 400 or 404 means the link is bad; offline, 429 and 5xx keep the buttons and show `errorMessage(err)`. Focus follows the heading.
 - The page works with email off and for someone who isn't signed in. If the person is signed in here, refresh the saved user afterwards.
-- Your profile: the `Emails` group uses shadcn's Switch with a label and description each, and is hidden when email is off. The dialog now needs its own `max-h` and scrolling: check 375x600.
+- Your profile: the `Emails` group uses shadcn's Switch with a label each (only `It shipped` has a description), and is hidden when email is off. The dialog now needs its own `max-h` and scrolling: check 375x600.
 - The copy changes listed under Exact Values, removing the comments that point to 3B.
 
 **Tests (behaviours):**
@@ -589,7 +589,3 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 - Showing the team who was told what; `notices` only drives the rules above.
 - Known and left alone: an unpublish leaves the fan-out's `mail.shipped` jobs waiting; a send already on the wire keeps its old retry schedule; a job priority of `math.MaxInt32` or more (nothing uses one) would never be claimed; and a server-side save of a user loaded a moment before (confirming an address, joining the team) can overwrite an unsubscribe. Profile updates and unbans are covered.
 - The older bugs listed in 3A's "Left open".
-
-## Differences after polish
-
-- Your profile (Exact Values): only `It shipped` has a description. `Changelog` and `Replies from the team` are a label and a switch. `NOTIFY_KINDS[].description` is optional.
