@@ -207,11 +207,25 @@ test.describe("dashboard roadmap", () => {
     const { id } = await seedRoadmapRequest(request, title, "progress")
     await page.route("**/api/realtime**", (route) => route.abort()) // this board hears nothing
     await openRoadmap(page)
-    await expect(region(page, "In progress").getByRole("button", { name: title, exact: true })).toBeVisible()
 
     // A teammate completes it; this board still shows In progress.
+    const staleCard = region(page, "In progress").getByRole("button", { name: title, exact: true })
+    await expect(staleCard).toBeVisible()
     await moveViaApi(request, id, "progress", "completed")
-    await drag(page, card(page, title), region(page, "Planned"))
+
+    // Use the keyboard so the conflict check doesn't depend on the card being in the viewport.
+    const announced = page.locator("[id^=DndLiveRegion]")
+    await staleCard.focus()
+    await page.keyboard.press("Space")
+    await expect(announced).toContainText(`Picked up ${title}. It's in In progress.`)
+    await page.keyboard.press("ArrowLeft")
+    await expect(announced).toContainText(`${title} is over Planned.`)
+    const [move] = await Promise.all([
+      page.waitForResponse((res) => res.request().method() === "POST" && res.url().endsWith(`/api/lort/requests/${id}/roadmap`)),
+      page.keyboard.press("Space"),
+    ])
+    expect(move.request().postDataJSON()).toEqual({ from: "progress", to: "planned" })
+    expect(move.status()).toBe(409)
     await expect(page.getByText(`Couldn't move “${title}”. Someone moved that card meanwhile.`)).toBeVisible()
     await expect(region(page, "Completed").getByRole("button", { name: title, exact: true })).toBeVisible()
     await expect(region(page, "Planned").getByRole("button", { name: title, exact: true })).toHaveCount(0)
