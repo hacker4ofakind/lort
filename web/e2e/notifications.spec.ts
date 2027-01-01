@@ -6,6 +6,7 @@ import {
   clearMail,
   expectAccessible,
   expectNoSidewaysScroll,
+  expectWholeFocusRing,
   linkIn,
   mailsFor,
   putOnRoadmap,
@@ -115,6 +116,12 @@ test("it shipped: the toast, the email, unsubscribing, and then nothing more", a
   const replies = board.getByRole("switch", { name: "Replies from the team" })
   await replies.click({ timeout: 2000 }) // fails while anything lies over it
   await expect(replies).not.toBeChecked()
+  // Tabbing from the last button back up to the close button scrolls all of its ring into view.
+  const profile = board.getByRole("dialog")
+  await profile.getByRole("button", { name: "Save", exact: true }).focus()
+  await board.keyboard.press("Tab")
+  await expect(profile.getByRole("button", { name: "Close" })).toBeFocused()
+  await expectWholeFocusRing(profile)
   await device.close()
 
   await clearMail(request)
@@ -198,6 +205,35 @@ test("on a phone the publish menu stays put while the post saves, and scrolls in
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
   await expectNoSidewaysScroll(page)
   await expectAccessible(page)
+
+  // By keyboard: Enter keeps the focus on the day, and the arrows move it.
+  const today = menu.getByRole("button", { name: /, selected$/ })
+  await today.focus()
+  await page.keyboard.press("Enter")
+  await expect(today).toBeFocused()
+  const first = await today.getAttribute("aria-label")
+  await page.keyboard.press("ArrowRight")
+  await page.keyboard.press("ArrowDown")
+  await expect(today).not.toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(today).toBeFocused()
+  expect(await today.getAttribute("aria-label")).not.toBe(first)
+  await expectWholeFocusRing(menu)
+
+  // Each control that Tab brings in from below the edge shows its whole ring.
+  const controls = [menu.getByRole("textbox", { name: "Hour" }), menu.getByRole("textbox", { name: "Minute" }), menu.getByRole("button", { name: /^Schedule for/ })]
+  let from = today
+  for (const control of controls) {
+    await from.focus()
+    await control.evaluate((el) => {
+      const box = el.closest("[data-slot=popover-content]")!
+      box.scrollTop += el.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom - 1
+    })
+    await page.keyboard.press("Tab")
+    await expect(control).toBeFocused()
+    await expectWholeFocusRing(menu)
+    from = control
+  }
 })
 
 test("a team reply reaches the author and the commenters", async ({ page, request }) => {

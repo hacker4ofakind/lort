@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test"
-import { API, adminToken, putOnRoadmap, seedPost, seedRequest, signInAdmin, unique } from "./helpers"
+import { expect, test, type Locator, type Page } from "@playwright/test"
+import { API, adminToken, expectNoSidewaysScroll, putOnRoadmap, seedPost, seedRequest, signInAdmin, unique } from "./helpers"
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 
@@ -217,4 +217,78 @@ test("an image from the slash menu lands in the body, selected, with its alt tex
   await waitSaved(page)
   await page.reload()
   await expect(body(page).locator("img")).toHaveAttribute("alt", "A tiny dot")
+})
+
+test("the editor's bar keeps its buttons in place at every width", async ({ page, request }) => {
+  const post = await seedPost(request, { title: `Bar ${unique()}`, body: "Hello." })
+  await signInAdmin(page)
+  await page.goto(`/dashboard/changelog/${post.id}`)
+  const named = (name: string | RegExp) => page.getByRole("main").getByRole("button", { name, exact: true })
+  const preview = named(/^(Preview|Back to editing)$/)
+  const publish = named(/^(Publish|Scheduled · .*|Unpublish)$/)
+  const more = named("More actions")
+  const back = page.getByRole("main").getByRole("link", { name: "Changelog", exact: true })
+  const middle = async (l: Locator) => {
+    const b = (await l.boundingBox())!
+    return b.y + b.height / 2
+  }
+  const where = async (...all: Locator[]) => Promise.all(all.map((l) => l.boundingBox()))
+
+  for (const [width, sidebar] of [
+    [360, ""],
+    [375, ""],
+    [768, "Collapse"],
+    [768, "Expand"],
+    [1024, "Collapse"],
+    [1024, "Expand"],
+    [1280, "Expand"],
+  ] as const) {
+    await test.step(`${width} px ${sidebar}`, async () => {
+      await page.setViewportSize({ width, height: 800 })
+      await page.reload()
+      await expect(publish).toBeVisible()
+      if (sidebar) {
+        const toggle = page.getByRole("button", { name: `${sidebar} sidebar` })
+        if (await toggle.isVisible()) await toggle.click()
+        await expect(toggle).toBeHidden()
+        await page.waitForTimeout(400) // the sidebar slides
+      }
+      const before = await where(back, preview, publish, more)
+      await page.getByRole("textbox", { name: "Title" }).pressSequentially("!")
+      await expect(page.getByText("Saved", { exact: true })).toBeVisible()
+      expect(await where(back, preview, publish, more)).toEqual(before)
+
+      // One row, or two: the back link with Publish, and Preview with More actions.
+      expect(Math.abs((await middle(back)) - (await middle(publish)))).toBeLessThan(2)
+      expect(Math.abs((await middle(preview)) - (await middle(more)))).toBeLessThan(2)
+      const rows = Math.abs((await middle(back)) - (await middle(more))) < 2 ? 1 : 2
+      expect(rows).toBe(width === 1280 || (width === 1024 && sidebar === "Collapse") ? 1 : 2)
+      await expectNoSidewaysScroll(page)
+      await expect(page.getByRole("textbox", { name: "Post address" })).toHaveCount(1)
+    })
+  }
+
+  // The longest labels, on phones: a scheduled post, and a live one while it's previewed.
+  const headers = { Authorization: await adminToken(request) }
+  const publishAt = new Date(Date.now() + 3 * 86_400_000).toISOString()
+  expect((await request.post(`${API}/api/lort/changelogs/${post.id}/schedule`, { headers, data: { publishAt } })).ok()).toBeTruthy()
+  for (const state of ["scheduled", "live"]) {
+    if (state === "live") expect((await request.post(`${API}/api/lort/changelogs/${post.id}/publish`, { headers })).ok()).toBeTruthy()
+    for (const width of [360, 375]) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.reload()
+      await expect(publish).toHaveText(state === "live" ? "Unpublish" : /^Scheduled · /)
+      const before = await where(back, publish)
+      expect(Math.abs((await middle(back)) - (await middle(publish)))).toBeLessThan(2)
+      if (state === "scheduled") {
+        expect(Math.abs((await middle(preview)) - (await middle(more)))).toBeLessThan(2)
+        // The time can be read to its end.
+        expect(await publish.locator("span").first().evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+      }
+      await preview.click()
+      await expect(preview).toHaveText("Back to editing")
+      expect(await where(back, publish)).toEqual(before)
+      await expectNoSidewaysScroll(page)
+    }
+  }
 })

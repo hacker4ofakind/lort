@@ -286,6 +286,23 @@ describe("PublishMenu", () => {
     expect([at.getDate(), at.getHours(), at.getMinutes()]).toEqual([23, 9, 0])
   })
 
+  it("picks a day with the keyboard, and keeps the focus there", async () => {
+    renderMenu()
+    await userEvent.click(screen.getByRole("button", { name: "Publish" }))
+    await userEvent.click(await screen.findByRole("button", { name: /Schedule…/ }))
+    const day = (name: RegExp) => screen.getByRole("button", { name })
+    act(() => day(/^23 October 2026/).focus())
+    await userEvent.keyboard("{Enter}") // the day that is selected already
+    expect(day(/^23 October 2026/)).toHaveFocus()
+    await userEvent.keyboard("{ArrowRight}{ArrowDown}")
+    expect(day(/^31 October 2026/)).toHaveFocus()
+    await userEvent.keyboard("{Enter}")
+    expect(day(/^31 October 2026, selected/)).toHaveFocus()
+    expect(screen.getByRole("button", { name: "Schedule for 31 Oct" })).toBeEnabled()
+    await userEvent.keyboard("{ArrowRight}") // on into the next month
+    expect(day(/^1 November 2026/)).toHaveFocus()
+  })
+
   it("steps the time with the arrow keys, wrapping, and refuses an impossible hour", async () => {
     renderMenu()
     await userEvent.click(screen.getByRole("button", { name: "Publish" }))

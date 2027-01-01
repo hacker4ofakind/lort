@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
 import AxeBuilder from "@axe-core/playwright"
-import { expect, type APIRequestContext, type Page } from "@playwright/test"
+import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test"
 
 export const API = "http://127.0.0.1:4052"
 
@@ -61,6 +61,27 @@ export async function signInAdmin(page: Page) {
 /** Nothing makes the page itself scroll sideways. */
 export async function expectNoSidewaysScroll(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+}
+
+/** The focused control shows its whole focus ring inside this scrolling box: no side of it is cut off. */
+export async function expectWholeFocusRing(box: Locator) {
+  await expect(async () => {
+    const cut = await box.evaluate((el) => {
+      const edge = el.getBoundingClientRect()
+      let rings = 0
+      for (let at = document.activeElement; at && at !== el; at = at.parentElement) {
+        const css = getComputedStyle(at)
+        if (css.outlineStyle === "none" || !parseFloat(css.outlineWidth)) continue
+        rings++
+        const out = parseFloat(css.outlineWidth) + parseFloat(css.outlineOffset)
+        const r = at.getBoundingClientRect()
+        if (r.top - out < edge.top || r.bottom + out > edge.bottom || r.left - out < edge.left || r.right + out > edge.right)
+          return `${at.outerHTML.slice(0, 120)}: ${r.top - out} to ${r.bottom + out}, in ${edge.top} to ${edge.bottom}`
+      }
+      return rings ? "" : `no ring on ${document.activeElement?.outerHTML.slice(0, 200)}`
+    })
+    expect(cut).toBe("")
+  }).toPass({ timeout: 3000 })
 }
 
 /** axe on the current page: no WCAG 2.2 A/AA violations, and sound landmarks. */

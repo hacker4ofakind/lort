@@ -145,11 +145,12 @@ export function PublishMenu(p: PublishMenuProps) {
         }
       }}
     >
-      <PopoverTrigger render={<Button disabled={p.disabled} />}>
-        {p.state === "scheduled" && p.publishAt ? `Scheduled · ${dateTime(p.publishAt)}` : "Publish"}
+      <PopoverTrigger render={<Button disabled={p.disabled} className={cn(p.state === "scheduled" && "min-w-0 shrink px-3.5")} />}>
+        <span className="truncate">{p.state === "scheduled" && p.publishAt ? `Scheduled · ${dateTime(p.publishAt)}` : "Publish"}</span>
         <IconChevronDown className="size-[15px]" />
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Publish" className="max-h-(--available-height) w-[min(340px,calc(100vw-24px))] overflow-y-auto p-2">
+      {/* scroll-p: a control scrolled to by Tab shows its whole focus ring. */}
+      <PopoverContent align="end" aria-label="Publish" className="max-h-(--available-height) w-[min(340px,calc(100vw-24px))] scroll-p-3 overflow-y-auto p-2">
         <p className="px-2.5 pt-1.5 pb-2 text-caption text-muted-foreground">
           Goes live at <span className="font-semibold text-foreground">/changelog/{p.slug}</span>
         </p>

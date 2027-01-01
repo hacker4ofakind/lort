@@ -601,12 +601,14 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 
 **Behaviour** (round one passed every check; these are its notes on small phone screens)
 - Your profile (Exact Values): a flipped switch no longer shows the toast `Saved.`, which covered the Replies switch. `✓ Saved` appears beside the `Emails` heading instead. A failure is still a toast.
-- Post editor below `md`: the save state starts a second header row, which the "…" menu ends. The row is there while the state is empty, so the Publish button and its open menu no longer move when `Saved` appears.
+- Post editor: the save state has a width of its own, so the Publish button and its open menu no longer move when `Saved` appears. The header is a container: from 920px of its own width it is one row, and below that two (back link and Publish; save state, Preview and "…") with the address underneath. A scheduled post's long button and `Back to editing` fit that too, from 360px.
+- The calendar works by keyboard (`web/components/ui/calendar.tsx`). This was older than the phase, and shadcn's current calendar has the same two faults: the day button never got its `ref`, so arrow keys moved nothing, and the inline `components` mounted the calendar again on every pick, which dropped the focus. Updating it from the CLI would bring both back.
+- `DialogContent` and the publish menu have scroll padding, so a control that Tab scrolls to shows its whole focus ring.
 - The publish menu is at most as tall as the space on its side of the button, and scrolls inside itself.
 
 **Tests**
 - `seedPerson` in `web/e2e/helpers.ts` makes people already confirmed. It used to confirm them just after sign-up, which raced the confirmation email: now and then a test found one email too many. The app was right.
-- New end-to-end test: the phone publish menu stays put and scrolls. The unsubscribe test also flips two switches in a row at 375x600.
+- New end-to-end tests: the phone publish menu stays put, scrolls, and works by keyboard with whole focus rings (`expectWholeFocusRing` in the helpers); and the editor's header keeps its buttons in place from 360 to 1280px, with the sidebar open and closed (in `changelog.spec.ts`, where email is off). The unsubscribe test also flips two switches in a row at 375x600.
 
 **Designs**
 - The changed boards were rendered with the canvas's own runtime. Fixed: full-width buttons on `P-Auth` and `P-Unsubscribe`, the empty state's width on `D-Changelog`, and the order, rows and cut-off frame of `D-Settings-Email`. `P-Profile` and `D-Changelog-Editor` show the changes above. The canvas has the same files.
