@@ -341,6 +341,22 @@ func TestTheDayLimitCountsOnlyTheCurrentAccount(t *testing.T) {
 	if n := w.limit(t); n != 30 {
 		t.Errorf("learned %d", n)
 	}
+	// Another port may be another relay.
+	w.s.smtp.dial = func(ctx context.Context, _ string) (net.Conn, netip.Addr, error) {
+		return dialTCP(ctx, fmt.Sprintf("127.0.0.1:%d", w.sink.Port))
+	}
+	w.now = at(14)
+	other := in
+	other.Port = in.Port + 1
+	if _, err := w.s.Save(t.Context(), other); err != nil {
+		t.Fatal(err)
+	}
+	if since := w.setting(t).GetDateTime("emailAccountAt").Time(); !since.Equal(at(14)) {
+		t.Errorf("another port left the count since %v", since)
+	}
+	w.now = at(15)
+	w.sentBefore(t, 30, at(15))
+	in = other
 	// Saving the same account again keeps the count.
 	if _, err := w.s.Save(t.Context(), in); err != nil {
 		t.Fatal(err)

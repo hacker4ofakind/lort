@@ -103,6 +103,17 @@ func TestEmailSwitchesAreTheOwners(t *testing.T) {
 	if u, _ := f.app.FindRecordById("users", f.mara.Id); u.GetString("name") != "Mara B" {
 		t.Errorf("the switch put the name back to %q", u.GetString("name"))
 	}
+	// The same when the switch comes with a field of the profile.
+	if _, err := f.app.DB().Update("users", dbx.Params{"name": "Mara"}, dbx.HashExp{"id": f.mara.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	code, body := patch(`{"emailVisibility":true,"emails":{"changelog":true}}`)
+	if u, _ := f.app.FindRecordById("users", f.mara.Id); code != 200 || u.GetString("name") != "Mara B" || !u.GetBool("emailVisibility") {
+		t.Errorf("a switch with a field: %d %s", code, body)
+	}
+	if s, b := patch(`{"name":"Mara C","password":"a new long password","passwordConfirm":"a new long password","oldPassword":"wrong","emails":{}}`); s != 400 {
+		t.Errorf("a wrong old password: %d %s", s, b)
+	}
 	f.app.OnRecordUpdateRequest("users").Unbind("meanwhile")
 
 	// Hidden fields sent directly are ignored.

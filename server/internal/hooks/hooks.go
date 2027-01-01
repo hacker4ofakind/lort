@@ -3,6 +3,7 @@ package hooks
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"time"
 
@@ -117,12 +118,19 @@ func onUserUpdate(e *core.RecordRequestEvent) error {
 	defer func() { e.App = outer }()
 	return outer.RunInTransaction(func(tx core.App) error {
 		e.App = tx
-		// A switch saves this record, loaded before the write lock was ours. Read it again, or it
-		// would put back a name or picture saved meanwhile.
-		if _, sent := info.Body["emails"]; sent && len(info.Body) == 1 {
+		// e.Record was loaded before the write lock was ours, and a save writes every column. A
+		// request with switches can be a partial one, so put what it changes on the record as it is
+		// now, or it would put back a name or picture saved meanwhile.
+		if _, sent := info.Body["emails"]; sent {
 			fresh, err := tx.FindRecordById("users", e.Record.Id)
 			if err != nil {
 				return err
+			}
+			before := e.Record.Original()
+			for _, f := range fresh.Collection().Fields {
+				if v := e.Record.GetRaw(f.GetName()); !reflect.DeepEqual(v, before.GetRaw(f.GetName())) {
+					fresh.SetRaw(f.GetName(), v)
+				}
 			}
 			e.Record = fresh
 		}

@@ -286,7 +286,7 @@ func (s *Service) inTransaction(run func(tx core.App, j jobs.Job, p payload) err
 			}
 			// Publishing and unpublishing cancel only jobs that still wait. This one may have been
 			// claimed just before, and then the newer job does the work, at its own time.
-			newer, err := s.q.HasQueued(tx, j.Key)
+			newer, err := s.q.HasNewer(tx, j.Key, j.ID)
 			if err != nil {
 				return err
 			}

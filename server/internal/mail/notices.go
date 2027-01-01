@@ -100,9 +100,11 @@ func markSent(app core.App, job, kind string, subjects []string, now time.Time) 
 }
 
 // dropWaiting takes a request off every email that hasn't gone out, once it isn't Completed any
-// more: the next completion is news again. The emails keep whatever else they name.
+// more: the next completion is news again. The emails keep whatever else they name. One being
+// sent right now keeps its notice too, so that it is on record once the server accepts it.
 func dropWaiting(tx core.App, requestID string) error {
-	_, err := tx.NonconcurrentDB().NewQuery(`DELETE FROM notices WHERE kind = 'request' AND subject = {:id} AND sentAt = ''`).
+	_, err := tx.NonconcurrentDB().NewQuery(`DELETE FROM notices WHERE kind = 'request' AND subject = {:id} AND sentAt = ''
+		AND job NOT IN (SELECT id FROM jobs WHERE state = 'running')`).
 		Bind(dbx.Params{"id": requestID}).Execute()
 	return err
 }

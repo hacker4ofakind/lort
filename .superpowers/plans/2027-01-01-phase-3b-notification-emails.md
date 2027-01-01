@@ -624,3 +624,11 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 - Sending: a `mail.changelog` job whose person has switched the changelog off goes out as the shipped email when they still want requests it carried (`mailTo.as`). The post's notice stays unsent.
 - Reserve: new field `settings.emailAccountAt`, set when a save changes the server, username or key. Emails sent before it don't count toward the daily limit.
 - Profile: an update that holds only `emails` saves a record read inside the transaction.
+
+**Round 2**
+- Notices: a notice whose job is running when its request leaves Completed is kept, so an email on the wire is still recorded as sent.
+- Superseding: `jobs.Queue.HasNewer` replaces `HasQueued` and goes by the order jobs were added, so an older job back for a retry doesn't make its replacement skip.
+- Profile: any update that holds `emails` now applies only the fields it changed to a record read inside the transaction.
+- Reserve: a change of port also counts as another account.
+- Not changed: `lastEmailedAt` is still set by the fan-out, not by the first accepted email. It matters only if every recipient opts out before delivery and someone new verifies before a republish.
+- Not changed: sends aren't tagged with the account they used. There is one email worker, so at most one email in flight can count toward a newly saved account, far below the 20 needed to learn a limit.

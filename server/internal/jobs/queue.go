@@ -266,12 +266,13 @@ func (q *Queue) HasWaiting(app core.App, key string) (bool, error) {
 	return n > 0, err
 }
 
-// HasQueued reports whether a job with this key is waiting to run. A handler asks it whether a
-// newer job has been added behind its own, which is no longer queued.
-func (q *Queue) HasQueued(app core.App, key string) (bool, error) {
-	var n int
-	err := app.DB().Select("COUNT(*)").From("jobs").Where(dbx.HashExp{"key": key, "state": "queued"}).Row(&n)
-	return n > 0, err
+// HasNewer reports whether a job with this key was added after the job id, and is waiting, running
+// or done. It goes by the order they were added: an older job back for a retry isn't newer.
+func (q *Queue) HasNewer(app core.App, key, id string) (bool, error) {
+	var newer bool
+	err := app.DB().NewQuery(`SELECT EXISTS (SELECT 1 FROM jobs WHERE [[key]] = {:key} AND state IN ('queued', 'running', 'done')
+		AND rowid > (SELECT rowid FROM jobs WHERE id = {:id}))`).Bind(dbx.Params{"key": key, "id": id}).Row(&newer)
+	return newer, err
 }
 
 // CancelKey cancels the queued jobs with this key. A job already running finishes.
