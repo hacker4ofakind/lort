@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Your profile</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/lort/tokens.css">
+<link rel="stylesheet" href="ds/lort/components/bundle.css">
+<script src="ds/lort/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&amp;family=Figtree:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+.au-card{width:420px;max-width:100%;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-xl);padding:32px 30px 28px;box-sizing:border-box;display:flex;flex-direction:column;gap:18px}
+.au-label{display:block;font-size:13px;font-weight:600;color:var(--ink-2);margin-bottom:8px}
+.au-field{all:unset;box-sizing:border-box;display:block;width:100%;height:46px;padding:0 18px;border-radius:999px;background:var(--ground);border:1px solid var(--border);font-size:15px;color:var(--ink)}
+.au-field:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.au-hint{font-size:12px;color:var(--muted);margin:6px 0 0 18px}
+.au-caption{font-size:12px;font-weight:700;color:var(--muted);text-align:center}
+</style>
+</helmet>
+<div data-theme="dark" style="min-height: 900px; display: flex; align-items: flex-start; align-content: flex-start; justify-content: center; gap: 56px; flex-wrap: wrap; background: var(--ground); color: var(--ink); font-family: var(--font-sans); padding: 40px 16px; box-sizing: border-box">
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <span class="au-caption">1 · Each switch saves when it’s flipped (email on)</span>
+    <section class="au-card">
+      <div><h1 class="title" style="margin: 0; font-size: 20px; line-height: 25px">Your profile</h1><p style="margin: 8px 0 0; font-size: 15px; line-height: 22px; color: var(--ink-2)">This is how you appear next to your ideas and comments.</p></div>
+      <div style="display: flex; align-items: center; gap: 16px"><x-import component-from-global-scope="Lort.Avatar" name="Mara" size="{{56}}" keyline="{{true}}"></x-import><div style="flex: 1; min-width: 0"><label class="au-label" for="pr-a1">Picture</label><input id="pr-a1" type="file" style="max-width: 100%; font-size: 13px; color: var(--muted)"></div></div>
+      <div><label class="au-label" for="pr-n1">Name</label><input id="pr-n1" class="au-field" value="Mara"></div>
+      <div style="display: flex; flex-direction: column; gap: 14px; padding-top: 18px; border-top: 1px solid var(--border)">
+        <h2 style="margin: 0; font-size: 14px; font-weight: 600">Emails</h2>
+        <div style="display: flex; align-items: center; gap: 16px"><div style="flex: 1; min-width: 0"><b style="display: block; font-size: 14px; font-weight: 600">It shipped</b><span style="display: block; margin-top: 2px; font-size: 13px; color: var(--muted)">When something you suggested or voted for is done.</span></div><button role="switch" aria-checked="true" aria-label="It shipped" style="all: unset; cursor: pointer; display: inline-flex; border-radius: 999px"><span class="lt-switch is-on"></span></button></div>
+        <div style="display: flex; align-items: center; gap: 16px"><div style="flex: 1; min-width: 0"><b style="display: block; font-size: 14px; font-weight: 600">Changelog</b><span style="display: block; margin-top: 2px; font-size: 13px; color: var(--muted)">New posts about what the team shipped.</span></div><button role="switch" aria-checked="false" aria-label="Changelog" style="all: unset; cursor: pointer; display: inline-flex; border-radius: 999px"><span class="lt-switch"></span></button></div>
+        <div style="display: flex; align-items: center; gap: 16px"><div style="flex: 1; min-width: 0"><b style="display: block; font-size: 14px; font-weight: 600">Replies from the team</b><span style="display: block; margin-top: 2px; font-size: 13px; color: var(--muted)">When the team answers an idea you suggested or commented on.</span></div><button role="switch" aria-checked="true" aria-label="Replies from the team" style="all: unset; cursor: pointer; display: inline-flex; border-radius: 999px"><span class="lt-switch is-on"></span></button></div>
+        
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px"><x-import component-from-global-scope="Lort.Button" variant="ghost">Sign out</x-import><span style="flex: 1"></span><x-import component-from-global-scope="Lort.Button" variant="primary">Save</x-import></div>
+    </section>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 12px">
+    <span class="au-caption">2 · The address isn’t confirmed</span>
+    <section class="au-card">
+      <div><h1 class="title" style="margin: 0; font-size: 20px; line-height: 25px">Your profile</h1><p style="margin: 8px 0 0; font-size: 15px; line-height: 22px; color: var(--ink-2)">This is how you appear next to your ideas and comments.</p></div>
+      <div style="display: flex; align-items: center; gap: 16px"><x-import component-from-global-scope="Lort.Avatar" name="Mara" size="{{56}}" keyline="{{true}}"></x-import><div style="flex: 1; min-width: 0"><label class="au-label" for="pr-a2">Picture</label><input id="pr-a2" type="file" style="max-width: 100%; font-size: 13px; color: var(--muted)"></div></div>
+      <div><label class="au-label" for="pr-n2">Name</label><input id="pr-n2" class="au-field" value="Mara"></div>
+      <div style="display: flex; flex-direction: column; gap: 14px; padding-top: 18px; border-top: 1px solid var(--border)">
+        <h2 style="margin: 0; font-size: 14px; font-weight: 600">Emails</h2>
+        <div style="display: flex; align-items: center; gap: 16px"><div style="flex: 1; min-width: 0"><b style="display: block; font-size: 14px; font-weight: 600">It shipped</b><span style="display: block; margin-top: 2px; font-size: 13px; color: var(--muted)">When something you suggested or voted for is done.</span></div><button role="switch" aria-checked="true" aria-label="It shipped" style="all: unset; cursor: pointer; display: inline-flex; border-radius: 999px"><span class="lt-switch is-on"></span></button></div>
+        <div style="display: flex; align-items: center; gap: 16px"><div style="flex: 1; min-width: 0"><b style="display: block; font-size: 14px; font-weight: 600">Changelog</b><span style="display: block; margin-top: 2px; font-size: 13px; color: var(--muted)">New posts about what the team shipped.</span></div><button role="switch" aria-checked="true" aria-label="Changelog" style="all: unset; cursor: pointer; display: inline-flex; border-radius: 999px"><span class="lt-switch is-on"></span></button></div>
+        <div style="display: flex; align-items: center; gap: 16px"><div style="flex: 1; min-width: 0"><b style="display: block; font-size: 14px; font-weight: 600">Replies from the team</b><span style="display: block; margin-top: 2px; font-size: 13px; color: var(--muted)">When the team answers an idea you suggested or commented on.</span></div><button role="switch" aria-checked="true" aria-label="Replies from the team" style="all: unset; cursor: pointer; display: inline-flex; border-radius: 999px"><span class="lt-switch is-on"></span></button></div>
+        <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 12px 16px; background: var(--surface-2); border-radius: var(--radius-md)"><p style="margin: 0; font-size: 14px; line-height: 20px"><b>mara@hey.com</b> isn’t confirmed yet. You’ll get these once it is.</p><x-import component-from-global-scope="Lort.Button" variant="secondary" size="sm">Send the email</x-import></div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px"><x-import component-from-global-scope="Lort.Button" variant="ghost">Sign out</x-import><span style="flex: 1"></span><x-import component-from-global-scope="Lort.Button" variant="primary">Save</x-import></div>
+    </section>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

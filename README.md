@@ -37,13 +37,13 @@ Running setup again offers each saved answer, so you can change one thing and ke
 
 ### Email (optional)
 
-With email on, people can confirm their address and reset a forgotten password, and admin invites arrive by email. Without it, all of that stays hidden and the board works the same.
+With email on, people can confirm their address and reset a forgotten password, and admin invites arrive by email. People who confirmed their address also hear when an idea they suggested or voted for ships, when you publish a changelog post and when your team replies. They can switch off any of these in Your profile, or with one click from the email. Without email, all of that stays hidden and the board works the same.
 
 Setup asks "Send emails?" and walks you through [Resend](https://resend.com), which is free for small boards: add your domain, add its DNS records, and paste an API key. To use any other mail server, type `smtp` instead of a key and enter its host, port, username, password and sender. You can also set it up, change it or turn it off later in Settings → Email.
 
 The answers go into `.env` (`LORT_EMAIL_FROM` with `LORT_RESEND_KEY`, or with `LORT_SMTP_HOST`, `LORT_SMTP_PORT`, `LORT_SMTP_USERNAME` and `LORT_SMTP_PASSWORD`). They only turn email on the first time: once it has been set up or turned off in Settings, Settings wins.
 
-Lort encrypts the connection whenever the server offers it, and refuses a public mail server that doesn't. When your provider's daily limit is reached, emails wait and go out once it resets.
+Lort encrypts the connection whenever the server offers it, and refuses a public mail server that doesn't. When your provider's daily limit is reached, emails wait and go out once it resets. From then on Lort keeps the last 10 emails of each day for password resets and sign-ups, so a changelog to a long list can't use them all up. It forgets the limit after a week, or when you save the email settings. News that can't go out within 14 days is dropped, and Settings → Email says how much.
 
 ### Keep `.env` safe
 
@@ -137,7 +137,7 @@ cd web && LORT_E2E_CONTAINER=1 pnpm e2e
 
 ## Status
 
-Lort is early. Phases 1, 2A, 2B and 3A work today: the public board and request pages, accounts, the dashboard with triage and merging, the public roadmap (with a shipped list) and a drag-and-drop roadmap in the dashboard, the changelog (a Notion-style editor with scheduling in the dashboard, public posts with link previews), account emails (confirming an address, password resets and admin invites), settings for branding, boards, tags, the roadmap, the team and email, and this setup. Changelog posts and shipped ideas aren't emailed yet: that's next, then webhooks and an MCP server, voice dictation, the embeddable widget and backups.
+Lort is early. Phases 1 to 3 work today: the public board and request pages, accounts, the dashboard with triage and merging, the public roadmap (with a shipped list) and a drag-and-drop roadmap in the dashboard, the changelog (a Notion-style editor with scheduling in the dashboard, public posts with link previews), account emails (confirming an address, password resets and admin invites), news by email (shipped ideas, changelog posts and replies, each with an unsubscribe link), settings for branding, boards, tags, the roadmap, the team and email, and this setup. Next come webhooks and an MCP server, voice dictation, the embeddable widget and backups.
 
 ## Licence
 

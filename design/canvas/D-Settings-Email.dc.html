@@ -56,30 +56,30 @@ a{color:inherit;text-decoration:none}
 .fld:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 </style>
 </helmet>
-<div data-theme="dark" style="min-height: 1700px; background: var(--ground); color: var(--ink); font-family: var(--font-sans); padding: 40px; box-sizing: border-box; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; gap: 40px">
+<div data-theme="dark" style="min-height: 2100px; background: var(--ground); color: var(--ink); font-family: var(--font-sans); padding: 40px; box-sizing: border-box; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; gap: 40px">
   <div class="state" style="grid-column: 1 / -1"><span class="cap">1 · On every dashboard page, after 5 failures in an hour or one lasting failure</span>
     <div role="status" style="display: flex; align-items: center; gap: 10px; background: var(--surface-2); border-bottom: 1px solid var(--border); padding: 10px 40px; font-size: 14px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--danger-text)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 9v4M10.4 3.6L2.3 17a1.9 1.9 0 0 0 1.6 3h16.2a1.9 1.9 0 0 0 1.6-3L13.6 3.6a1.9 1.9 0 0 0-3.2 0zM12 16h.01"></path></svg><span style="flex: 1">Emails aren’t going out. Check your email settings.</span><a href="#" style="color: var(--primary-text); font-weight: 600; text-decoration: underline; text-underline-offset: 3px">Open email settings</a></div>
   </div>
   <div class="state"><span class="cap">2 · Off</span>
     <section class="sec">
       <h2>Email</h2>
-      <p class="lede">Account confirmations, password resets and admin invites.</p>
+      <p class="lede">Account confirmations, password resets, “it shipped” emails, changelog emails and replies from your team.</p>
       <div class="row"><div class="row-main"><b>Email is off</b><span>People can still sign up, suggest and vote.</span></div><x-import component-from-global-scope="Lort.Button" variant="secondary" size="sm">Set up email</x-import></div>
     </section>
   </div>
   <div class="state"><span class="cap">3 · Paused at the provider’s limit</span>
     <section class="sec">
       <h2>Email</h2>
-      <p class="lede">Account confirmations, password resets and admin invites.</p>
-      <div class="row"><div class="row-main"><b>Connected through Resend</b><span>Sending as updates@driftnote.app</span></div><x-import component-from-global-scope="Lort.Button" variant="secondary" size="sm">Send a test email</x-import><x-import component-from-global-scope="Lort.Button" variant="ghost" size="sm">Change</x-import></div>
+      <p class="lede">Account confirmations, password resets, “it shipped” emails, changelog emails and replies from your team.</p>
+      <div class="row"><div class="row-main"><b>Connected through Resend</b><span>Sending as updates@driftnote.app · 412 verified subscribers</span></div><x-import component-from-global-scope="Lort.Button" variant="secondary" size="sm">Send a test email</x-import><x-import component-from-global-scope="Lort.Button" variant="ghost" size="sm">Change</x-import></div>
       <p style="display: flex; align-items: center; gap: 10px; margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--danger-text)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 9v4M10.4 3.6L2.3 17a1.9 1.9 0 0 0 1.6 3h16.2a1.9 1.9 0 0 0 1.6-3L13.6 3.6a1.9 1.9 0 0 0-3.2 0zM12 16h.01"></path></svg>Your provider’s sending limit is reached. 2 emails are waiting and go out when it resets.</p>
     </section>
   </div>
   <div class="state"><span class="cap">4 · The last emails failed</span>
     <section class="sec">
       <h2>Email</h2>
-      <p class="lede">Account confirmations, password resets and admin invites.</p>
-      <div class="row"><div class="row-main"><b>Connected through Resend</b><span>Sending as updates@driftnote.app</span></div><x-import component-from-global-scope="Lort.Button" variant="secondary" size="sm">Send a test email</x-import><x-import component-from-global-scope="Lort.Button" variant="ghost" size="sm">Change</x-import></div>
+      <p class="lede">Account confirmations, password resets, “it shipped” emails, changelog emails and replies from your team.</p>
+      <div class="row"><div class="row-main"><b>Connected through Resend</b><span>Sending as updates@driftnote.app · 412 verified subscribers</span></div><x-import component-from-global-scope="Lort.Button" variant="secondary" size="sm">Send a test email</x-import><x-import component-from-global-scope="Lort.Button" variant="ghost" size="sm">Change</x-import></div>
       <p style="display: flex; align-items: center; gap: 10px; margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--danger-text)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 9v4M10.4 3.6L2.3 17a1.9 1.9 0 0 0 1.6 3h16.2a1.9 1.9 0 0 0 1.6-3L13.6 3.6a1.9 1.9 0 0 0-3.2 0zM12 16h.01"></path></svg>The last emails didn’t go out. 3 are waiting.</p>
     </section>
   </div>
@@ -120,6 +120,22 @@ a{color:inherit;text-decoration:none}
       <div style="display: flex; align-items: center; gap: 8px"><span style="flex: 1"></span><x-import component-from-global-scope="Lort.Button" variant="ghost" >Cancel</x-import><x-import component-from-global-scope="Lort.Button" variant="primary" >Send invite</x-import></div>
     </section>
   </div>
+  <div class="state"><span class="cap">11 · Held: what is left of the day is for account emails</span>
+    <section class="sec">
+      <h2>Email</h2>
+      <p class="lede">Account confirmations, password resets, “it shipped” emails, changelog emails and replies from your team.</p>
+      <div class="row"><div class="row-main"><b>Connected through Resend</b><span>Sending as updates@driftnote.app · 412 verified subscribers</span></div><x-import component-from-global-scope="Lort.Button" variant="secondary" size="sm">Send a test email</x-import><x-import component-from-global-scope="Lort.Button" variant="ghost" size="sm">Change</x-import></div>
+      <p style="display: flex; align-items: center; gap: 10px; margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px">312 emails are waiting. More go out from 02 Jan, 02:00. Lort keeps the rest of your provider’s daily limit for password resets and sign-ups.</p>
+    </section>
+  </div>
+  <div class="state"><span class="cap">12 · Some waited too long</span>
+    <section class="sec">
+      <h2>Email</h2>
+      <p class="lede">Account confirmations, password resets, “it shipped” emails, changelog emails and replies from your team.</p>
+      <div class="row"><div class="row-main"><b>Connected through Resend</b><span>Sending as updates@driftnote.app · 412 verified subscribers</span></div><x-import component-from-global-scope="Lort.Button" variant="secondary" size="sm">Send a test email</x-import><x-import component-from-global-scope="Lort.Button" variant="ghost" size="sm">Change</x-import></div>
+      <p style="display: flex; align-items: center; gap: 10px; margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--danger-text)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 9v4M10.4 3.6L2.3 17a1.9 1.9 0 0 0 1.6 3h16.2a1.9 1.9 0 0 0 1.6-3L13.6 3.6a1.9 1.9 0 0 0-3.2 0zM12 16h.01"></path></svg>140 emails couldn’t go out within 14 days and were dropped. A bigger plan at your provider sends more a day.</p>
+    </section>
+  </div>
   <div class="state" style="max-width: 343px"><span class="cap">10 · On a phone: boards, a team row, and the buttons of 6</span>
     <section class="sec">
       <h2>Boards</h2>
@@ -135,7 +151,7 @@ a{color:inherit;text-decoration:none}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1700}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2100}}'>
 class Component extends DCLogic {
   renderVals() { return {}; }
 }

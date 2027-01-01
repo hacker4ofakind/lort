@@ -399,7 +399,7 @@ func (s *Service) PostAudience(postID string) (Audience, error) // the /audience
 **Tests (behaviours):** complete → voter's email → unsubscribe page → the next completion sends them nothing; Undo sends nothing; publish with an attached request → one combined email, with both headers; a team reply → email; axe and no sideways scrolling on `/unsubscribe`, Your profile and the publish menu, in both themes.
 **Done when:** `pnpm e2e` passes locally and all CI jobs pass.
 
-- [ ] Task 7 complete
+- [x] Task 7 complete
 
 ## Manual Verification Checklist
 
@@ -572,3 +572,27 @@ Browse http://localhost:4052, never :3000. Sign in at `/dashboard` with that adm
 - Resend's real wording at its limit (3A's MV-24) is still unconfirmed. If the log ever shows one that `limit` or the daily rule misses, add it.
 - Showing the team who was told what; `notices` only drives the rules above.
 - The older bugs listed in 3A's "Left open".
+
+## Differences in execution
+
+**Interfaces**
+- `mail.PostAudience(postID, actor)` takes the publishing admin as well, because the count leaves out whoever completes a request (Task 3).
+- `changelog.Bind(app, svc)` takes the service (nil in tests), so the delete hook can reach its notifier. `changelog.Service.Requests` is the requests service that completes attached requests. `changelog.Unpublish` returns `UnpublishResult` (a `TeamPost` with `stopped`).
+- `hooks.Register(app, svc, notifier)` takes a small `Notifier` with `Replied`; nil means no emails. `jobs.Expired` is exported.
+- `changelog.NewMarkdown(opts…)` is the shared parser setup.
+- The three send handlers' checks are in `mail/prepare.go`; `mail/notify.go` has the notifiers and the fan-out.
+
+**Behaviour**
+- **One person can get two emails from one publish, in one case:** they get the post and also wanted a request that was detached since it was completed. The plan asks for one email per person, and for detached requests to be announced with `mail.shipped` and never as part of the update. Both can't hold here, so the detached one goes out on its own. The toast still counts the person once.
+- `stopped` counts queued emails only. Unpublishing before the fan-out has run answers 0, so no toast shows then.
+- `rest` in `/audience` is true whenever the post is within its 7 days, also when nobody is left over. The menu needs that to choose the "already emailed" sentence.
+- A save of the email settings is recorded in the queue as `check`, not `mail.test`: no email goes out, and the daily count reads `mail.%` rows.
+- Resend's day applies whenever the host is `smtp.resend.com`, also when it was set up as Other SMTP.
+- A profile update always reads `notify` again, with or without `emails`: PocketBase saves every column, so saving a name could undo an unsubscribe.
+- With email off, the unsubscribe page leaves out the two sentences about Your profile, which has no switches then.
+- Held, one email: `1 email is waiting. It goes out from …`.
+- Publish now uses `aria-disabled` while it counts, and a profile switch is read-only while it saves. Disabling them would move the keyboard focus.
+- Opening the publish menu saves pending edits first, so a request attached a moment ago is counted.
+
+**Checks**
+- Playwright's Chromium for this version (`chromium_headless_shell-1260`) isn't installed on this machine. The suite ran with the installed 1259 through a temporary config that isn't committed. `pnpm exec playwright install chromium` makes plain `pnpm e2e` work again.

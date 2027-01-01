@@ -78,7 +78,7 @@ a{color:inherit;text-decoration:none}
           <p style="margin: 0; padding: 6px 10px 8px; font-size: 12px; color: var(--muted)">Goes live at <span style="font-weight: 600; color: var(--ink)">/changelog/dark-mode-is-here-plus-faster</span></p>
           <div class="pub-row">
             <span style="color: var(--muted); margin-top: 2px"><x-import component-from-global-scope="Lort.Icon" name="arrowUp" size="{{18}}"></x-import></span>
-            <span><b style="display: block; font-size: 14px">Publish now</b><span style="font-size: 12px; color: var(--muted)">Goes live on the changelog straight away.</span></span>
+            <span><b style="display: block; font-size: 14px">Publish now</b><span style="font-size: 12px; color: var(--muted)">Goes live and emails 412 verified subscribers, and 3 more about what shipped.</span></span>
           </div>
           <div class="pub-row on" aria-expanded="true">
             <span style="color: var(--muted); margin-top: 2px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM16 3v4M8 3v4M4 11h16"></path></svg></span>
@@ -171,11 +171,30 @@ a{color:inherit;text-decoration:none}
           </div>
         </div>
       </article>
+      <section aria-labelledby="says-heading" style="max-width: 720px; margin: 72px auto 0; padding-top: 22px; border-top: 1px solid var(--border)">
+        <h2 id="says-heading" style="margin: 0 0 12px; font-family: var(--font-display); font-size: 18px; line-height: 24px; font-weight: 700">What Publish now says</h2>
+        <dl style="margin: 0; display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr); gap: 10px 20px; font-size: 13px; line-height: 19px">
+          <dt style="color: var(--muted)">Most of the time</dt><dd style="margin: 0">Goes live and emails 412 verified subscribers.</dd>
+          <dt style="color: var(--muted)">With people who only hear what shipped</dt><dd style="margin: 0">Goes live and emails 412 verified subscribers, and 3 more about what shipped.</dd>
+          <dt style="color: var(--muted)">Published again within 7 days, emails left over</dt><dd style="margin: 0">Goes live and emails the 300 people who haven’t had it yet.</dd>
+          <dt style="color: var(--muted)">Only a newly attached request to tell about</dt><dd style="margin: 0">Goes live and emails 5 people about what shipped.</dd>
+          <dt style="color: var(--muted)">Everyone has had it</dt><dd style="margin: 0">Goes live. Everyone was already emailed on 21 Oct.</dd>
+          <dt style="color: var(--muted)">Nobody to email, or email is off</dt><dd style="margin: 0">Goes live on the changelog straight away.</dd>
+          <dt style="color: var(--muted)">The count didn’t load</dt><dd style="margin: 0">Goes live and emails your subscribers.</dd>
+          <dt style="color: var(--muted)">While it counts (Publish now is off)</dt><dd style="margin: 0; display: flex; align-items: center"><span aria-hidden="true" style="width: 220px; height: 11px; border-radius: 999px; background: var(--surface-2)"></span></dd>
+        </dl>
+        <h2 style="margin: 28px 0 12px; font-family: var(--font-display); font-size: 18px; line-height: 24px; font-weight: 700">The toasts after it, and after Unpublish</h2>
+        <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 10px">
+          <x-import component-from-global-scope="Lort.Toast">Published. 412 people get it by email in a minute.</x-import>
+          <x-import component-from-global-scope="Lort.Toast">Published, and 2 requests marked as completed. 415 people get an email in a minute.</x-import>
+          <x-import component-from-global-scope="Lort.Toast">Stopped 300 emails that hadn’t gone out yet.</x-import>
+        </div>
+      </section>
     </main>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1400}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1950}}'>
 class Component extends DCLogic {
   renderVals() {
     // October 2026, weeks from Monday: the grid shows 28–30 Sep and 1 Nov, and days before today are disabled.

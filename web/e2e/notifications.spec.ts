@@ -119,7 +119,7 @@ test("it shipped: the toast, the email, unsubscribing, and then nothing more", a
 
 test("Undo sends nothing", async ({ page, request }) => {
   const [ana, ben] = [await seedPerson(request, "ana"), await seedPerson(request, "ben")]
-  const id = await wanted(request, `Undone ${unique()}`, ana, ben)
+  const id = await wanted(request, `Second thoughts ${unique()}`, ana, ben)
   await signInAdmin(page)
   await page.goto(`/dashboard/requests/${id}`)
   await page.getByRole("button", { name: /^Complete/ }).click()
