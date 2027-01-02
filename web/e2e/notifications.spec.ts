@@ -85,6 +85,7 @@ test("it shipped: the toast, the email, unsubscribing, and then nothing more", a
   expect(more).toHaveLength(0)
   expect(mine.subject).toBe(`“${title}” shipped · ${BOARD}`)
   expect(mine.text).toContain("You suggested this, and now it's done:")
+  expect(mine.text).toContain("1 Main Street")
   const [theirs] = await mailsFor(request, ben.email)
   expect(theirs.text).toContain("You voted for this, and now it's done:")
 

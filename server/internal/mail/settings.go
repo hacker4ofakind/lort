@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
@@ -48,6 +49,8 @@ type Input struct {
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
 	Username string `json:"username"`
+
+	PostalAddress string `json:"postalAddress"` // the sender's name and address, in lines
 }
 
 // Status is how email is set up and doing. It never holds the secret.
@@ -61,9 +64,10 @@ type Status struct {
 	Username       string `json:"username"`
 	HasSecret      bool   `json:"hasSecret"`
 	Waiting        int    `json:"waiting"`
-	Paused         string `json:"paused"` // "", "limit" or "reserve"
+	Paused         string `json:"paused"` // "", "limit", "reserve" or "address"
 	FailedLastHour int    `json:"failedLastHour"`
 	Broken         bool   `json:"broken"` // an email failed for good and none has been sent since
+	PostalAddress  string `json:"postalAddress"`
 
 	Subscribers int        `json:"subscribers"` // who gets the changelog
 	ResumesAt   *time.Time `json:"resumesAt"`   // with "reserve": when notifications go on
@@ -73,8 +77,9 @@ type Status struct {
 // setup is a complete email configuration.
 type setup struct {
 	server
-	on   bool
-	from string
+	on            bool
+	from          string
+	postalAddress string // only on the way to being saved; the settings record has it
 }
 
 // resend reports whether these are the Resend preset's details. "Other SMTP" may point at
@@ -165,6 +170,11 @@ func (s *Service) Status() (Status, error) {
 		}
 		st.From, st.Host, st.Port, st.Username, st.HasSecret = c.from, c.host, c.port, c.username, c.password != ""
 	}
+	r, err := settingsRecord(s.app)
+	if err != nil {
+		return st, err
+	}
+	st.PostalAddress = r.GetString("postalAddress")
 	if !st.On {
 		return st, nil
 	}
@@ -176,7 +186,6 @@ func (s *Service) Status() (Status, error) {
 	case lane.HoldReason != "" && lane.Waiting > 0:
 		st.Paused, st.ResumesAt = lane.HoldReason, &lane.HeldUntil
 	}
-	var err error
 	if st.Subscribers, err = s.Subscribers(s.app); err != nil {
 		return st, err
 	}
@@ -216,6 +225,25 @@ func cleanAddress(address string) (string, error) {
 // CleanSender checks a sender address the way saving does, for the setup wizard.
 func CleanSender(address string) (string, error) { return cleanAddress(address) }
 
+// maxPostalAddress is how many characters the settings record holds.
+const maxPostalAddress = 300
+
+// CleanPostalAddress tidies a postal address line by line. Empty is fine here: account emails go
+// out without one.
+func CleanPostalAddress(address string) (string, error) {
+	var lines []string
+	for l := range strings.Lines(strings.ReplaceAll(address, "\r", "\n")) {
+		if l = oneLine(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	out := strings.Join(lines, "\n")
+	if utf8.RuneCountInString(out) > maxPostalAddress {
+		return "", errLongAddress
+	}
+	return out, nil
+}
+
 // shape turns in into a setup, checking only what the values look like. saved supplies the
 // secret in leaves empty; nil means there is none.
 func shape(in Input, saved *setup) (setup, error) {
@@ -223,7 +251,11 @@ func shape(in Input, saved *setup) (setup, error) {
 	if err != nil {
 		return setup{}, err
 	}
-	out := setup{on: true, from: from}
+	postal, err := CleanPostalAddress(in.PostalAddress)
+	if err != nil {
+		return setup{}, err
+	}
+	out := setup{on: true, from: from, postalAddress: postal}
 	secret := in.Secret
 	switch in.Provider {
 	case providerResend:
@@ -262,6 +294,9 @@ func (s *Service) Save(ctx context.Context, in Input) (Status, error) {
 	next, err := shape(in, saved)
 	if err != nil {
 		return Status{}, err
+	}
+	if next.postalAddress == "" {
+		return Status{}, errNeedAddress
 	}
 	if next.resend() {
 		domains, sendOnly, err := CheckResendKey(ctx, next.password)
@@ -315,6 +350,9 @@ func (s *Service) store(next setup, also func(tx core.App) error) error {
 			return err
 		}
 		r.Set("emailConfigured", true)
+		if next.postalAddress != "" {
+			r.Set("postalAddress", next.postalAddress)
+		}
 		if err := tx.Save(r); err != nil {
 			return err
 		}
@@ -390,9 +428,10 @@ func (s *Service) SeedFromEnv(c config.Email) error {
 	if err != nil || r.GetBool("emailConfigured") {
 		return err
 	}
-	in := Input{Provider: providerResend, From: c.From, Secret: c.ResendKey}
+	in := Input{Provider: providerResend, From: c.From, Secret: c.ResendKey, PostalAddress: c.PostalAddress}
 	if c.ResendKey == "" {
-		in = Input{Provider: providerSMTP, From: c.From, Secret: c.SMTPPassword, Host: c.Host, Port: 587, Username: c.SMTPUsername}
+		in = Input{Provider: providerSMTP, From: c.From, Secret: c.SMTPPassword, Host: c.Host, Port: 587, Username: c.SMTPUsername,
+			PostalAddress: c.PostalAddress}
 		if c.Port != "" {
 			if in.Port, err = strconv.Atoi(strings.TrimSpace(c.Port)); err != nil {
 				return fmt.Errorf("%s isn't a number", config.SMTPPortEnv)

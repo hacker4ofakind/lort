@@ -313,6 +313,8 @@ func ensureSettings(app core.App) error {
 		&core.BoolField{Name: "roadmapPublic"},
 		// Email was set up or turned off once, so .env no longer seeds it.
 		&core.BoolField{Name: "emailConfigured"},
+		// Who sends the notifications and where they are, for the foot of each one.
+		&core.TextField{Name: "postalAddress", Max: 300},
 		// The provider's daily limit as Lort met it, and when (mail/reserve.go). 0 means not known.
 		&core.NumberField{Name: "emailDayLimit", OnlyInt: true},
 		&core.DateField{Name: "emailDayLimitAt"},

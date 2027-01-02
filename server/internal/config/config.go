@@ -39,6 +39,7 @@ type Email struct {
 	ResendKey                  string
 	Host, Port                 string // Port is as typed; "" means 587
 	SMTPUsername, SMTPPassword string
+	PostalAddress              string // for the foot of notifications, on one line
 }
 
 // The .env lines email uses. Setup writes them and keeps the secrets from Next.
@@ -49,6 +50,8 @@ const (
 	SMTPPortEnv     = "LORT_SMTP_PORT"
 	SMTPUsernameEnv = "LORT_SMTP_USERNAME"
 	SMTPPasswordEnv = "LORT_SMTP_PASSWORD"
+
+	PostalAddressEnv = "LORT_POSTAL_ADDRESS"
 )
 
 // Set reports whether .env asks for email.
@@ -68,6 +71,7 @@ func FromEnv() Config {
 			From: os.Getenv(EmailFromEnv), ResendKey: os.Getenv(ResendKeyEnv),
 			Host: os.Getenv(SMTPHostEnv), Port: os.Getenv(SMTPPortEnv),
 			SMTPUsername: os.Getenv(SMTPUsernameEnv), SMTPPassword: os.Getenv(SMTPPasswordEnv),
+			PostalAddress: os.Getenv(PostalAddressEnv),
 		},
 	}
 	if cmd := os.Getenv("LORT_WEB_CMD"); cmd != "" {

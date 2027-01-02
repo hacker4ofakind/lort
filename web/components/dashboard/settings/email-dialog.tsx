@@ -18,16 +18,17 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Field, FieldError, FieldLabel, FieldTitle } from "@/components/ui/field"
+import { Field, FieldDescription, FieldError, FieldLabel, FieldTitle } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
+import { Textarea } from "@/components/ui/textarea"
 import { saveEmail, turnOffEmail, type EmailInput, type EmailProvider, type EmailStatus } from "@/lib/api"
 import { emailProblem } from "@/lib/email"
 import { errorMessage } from "@/lib/errors"
 import { pbAdmin } from "@/lib/pocketbase"
 import { keys } from "@/lib/query"
 
-type FieldName = "from" | "secret" | "host" | "port"
+type FieldName = "from" | "secret" | "host" | "port" | "address"
 
 /** The saved secret still fits: same provider, and for SMTP the same server and username. */
 export function keepsSecret(s: EmailStatus, v: EmailInput): boolean {
@@ -39,6 +40,7 @@ export function keepsSecret(s: EmailStatus, v: EmailInput): boolean {
 export function validateEmailSetup(v: EmailInput, s: EmailStatus): Partial<Record<FieldName, string>> {
   const errors: Partial<Record<FieldName, string>> = {}
   if (emailProblem(v.from)) errors.from = "Enter a sender address like updates@yoursite.com."
+  if (!v.postalAddress.trim()) errors.address = "Enter your name or business name and your postal address."
   const needsSecret = !v.secret.trim() && !keepsSecret(s, v)
   if (v.provider === "resend") {
     if (needsSecret) errors.secret = "Paste your Resend API key."
@@ -49,6 +51,14 @@ export function validateEmailSetup(v: EmailInput, s: EmailStatus): Partial<Recor
   if (v.username.trim() && needsSecret) errors.secret = "Enter the password for this mail server."
   return errors
 }
+
+/** Gmail and Yahoo expect it from anyone who sends a lot, and Resend treats it as optional. */
+const DMARC = (
+  <>
+    If your domain has no DMARC record yet, add one: a TXT record named <code className="font-mono text-[13px]">_dmarc</code> with the value{" "}
+    <code className="font-mono text-[13px]">v=DMARC1; p=none</code>.
+  </>
+)
 
 /** Connects Resend or any SMTP server, and turns email off. The server checks the connection before it saves. */
 export function EmailDialog({ status, open, onOpenChange }: { status: EmailStatus; open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -75,17 +85,18 @@ function EmailForm({ status: opened, onDone }: { status: EmailStatus; onDone: ()
   const [port, setPort] = useState(String(smtp ? s.port : 587))
   const [username, setUsername] = useState(smtp ? s.username : "")
   const [password, setPassword] = useState("")
+  const [address, setAddress] = useState(s.postalAddress)
   const [touched, setTouched] = useState<Partial<Record<FieldName, boolean>>>({})
   const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
   const [confirming, setConfirming] = useState(false)
 
-  const input: EmailInput = { provider, from: from.trim(), secret: provider === "resend" ? key : password, host: host.trim(), port: Number(port), username: username.trim() }
+  const input: EmailInput = { provider, from: from.trim(), secret: provider === "resend" ? key : password, host: host.trim(), port: Number(port), username: username.trim(), postalAddress: address.trim() }
   const errors = validateEmailSetup(input, s)
   const problem = (f: FieldName) => (submitted || touched[f] ? errors[f] : undefined)
   // A field left empty says nothing until submit: its error would move the buttons mid-click.
-  const blur = (f: FieldName) => (e: React.FocusEvent<HTMLInputElement>) => {
+  const blur = (f: FieldName) => (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (e.target.value) setTouched((t) => ({ ...t, [f]: true }))
   }
   const savedHint = keepsSecret(s, input) ? "Saved. Leave empty to keep it." : undefined
@@ -169,6 +180,7 @@ function EmailForm({ status: opened, onDone }: { status: EmailStatus; onDone: ()
             </li>
             <li>Add your domain under Domains.</li>
             <li>Add the DNS records it shows and wait until it says Verified.</li>
+            <li>{DMARC}</li>
             <li>Create an API key and paste it here.</li>
           </ol>
           <Field data-invalid={!!problem("secret")}>
@@ -188,6 +200,7 @@ function EmailForm({ status: opened, onDone }: { status: EmailStatus; onDone: ()
         </>
       ) : (
         <>
+          <p className="text-label font-normal text-ink-2">Your domain needs the SPF and DKIM records your mail provider gives you. {DMARC}</p>
           <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_120px] sm:gap-3">
             <Field data-invalid={!!problem("host")}>
               <FieldLabel htmlFor="email-host">Host</FieldLabel>
@@ -260,6 +273,26 @@ function EmailForm({ status: opened, onDone }: { status: EmailStatus; onDone: ()
           onBlur={blur("from")}
         />
         <FieldError>{problem("from")}</FieldError>
+      </Field>
+
+      <Field data-invalid={!!problem("address")}>
+        <FieldLabel htmlFor="email-address">Your name and postal address</FieldLabel>
+        <Textarea
+          id="email-address"
+          rows={3}
+          maxLength={300}
+          autoComplete="off"
+          placeholder={"Your name or business\nStreet or PO box\nCity, postcode, country"}
+          value={address}
+          aria-invalid={!!problem("address")}
+          aria-describedby="email-address-hint"
+          onChange={(e) => setAddress(e.target.value)}
+          onBlur={blur("address")}
+        />
+        <FieldDescription id="email-address-hint">
+          Shown at the end of news and changelog emails, as anti-spam laws require. Everyone who gets one can see it.
+        </FieldDescription>
+        <FieldError>{problem("address")}</FieldError>
       </Field>
 
       {error && (

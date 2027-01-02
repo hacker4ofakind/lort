@@ -41,7 +41,9 @@ With email on, people can confirm their address and reset a forgotten password, 
 
 Setup asks "Send emails?" and walks you through [Resend](https://resend.com), which is free for small boards: add your domain, add its DNS records, and paste an API key. To use any other mail server, type `smtp` instead of a key and enter its host, port, username, password and sender. You can also set it up, change it or turn it off later in Settings → Email.
 
-The answers go into `.env` (`LORT_EMAIL_FROM` with `LORT_RESEND_KEY`, or with `LORT_SMTP_HOST`, `LORT_SMTP_PORT`, `LORT_SMTP_USERNAME` and `LORT_SMTP_PASSWORD`). They only turn email on the first time: once it has been set up or turned off in Settings, Settings wins.
+News and changelog emails end with your name (or your business's) and a postal address, because anti-spam laws such as CAN-SPAM require one. Setup and Settings → Email ask for it, and those emails wait until you've added it. Gmail and Yahoo also expect your domain to have SPF, DKIM and DMARC records. Your email provider gives you the first two; for DMARC, add a TXT record named `_dmarc` with the value `v=DMARC1; p=none`.
+
+The answers go into `.env` (`LORT_EMAIL_FROM` with `LORT_RESEND_KEY`, or with `LORT_SMTP_HOST`, `LORT_SMTP_PORT`, `LORT_SMTP_USERNAME` and `LORT_SMTP_PASSWORD`, plus `LORT_POSTAL_ADDRESS`). They only turn email on the first time: once it has been set up or turned off in Settings, Settings wins.
 
 Lort encrypts the connection whenever the server offers it, and refuses a public mail server that doesn't. When your provider's daily limit is reached, emails wait and go out once it resets. From then on Lort keeps the last 10 emails of each day for password resets and sign-ups, so a changelog to a long list can't use them all up. It forgets the limit after a week, or when you save the email settings. News that can't go out within 14 days is dropped, and Settings → Email says how much.
 

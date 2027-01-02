@@ -42,10 +42,10 @@ func TestEmailIsOffByDefault(t *testing.T) {
 }
 
 func TestEmailWithResend(t *testing.T) {
-	f := rerun(t, savedEnv, "y", "re_good", "")
-	f.wantEmail(t, "LORT_EMAIL_FROM=updates@driftnote.app\nLORT_RESEND_KEY=re_good\n")
+	f := rerun(t, savedEnv, "y", "re_good", "", strings.Repeat("x", 301), "Driftnote, 1 Main Street, Vienna")
+	f.wantEmail(t, "LORT_EMAIL_FROM=updates@driftnote.app\nLORT_RESEND_KEY=re_good\nLORT_POSTAL_ADDRESS=Driftnote, 1 Main Street, Vienna\n")
 	out := f.prompt.out.String()
-	for _, want := range []string{"https://resend.com", "Verified", "change it in Settings → Email instead"} {
+	for _, want := range []string{"https://resend.com", "Verified", "v=DMARC1; p=none", "Keep the postal address under 300 characters.", "change it in Settings → Email instead"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
@@ -56,10 +56,10 @@ func TestEmailWithResend(t *testing.T) {
 }
 
 func TestEmailKeyIsAskedAgainWhenWrong(t *testing.T) {
-	f := rerun(t, savedEnv, "y", "re_wrong", " re_send ", "nope", "hi@elsewhere.app")
+	f := rerun(t, savedEnv, "y", "re_wrong", " re_send ", "nope", "hi@elsewhere.app", "")
 	f.wantEmail(t, "LORT_EMAIL_FROM=hi@elsewhere.app\nLORT_RESEND_KEY=re_send\n")
 	out := f.prompt.out.String()
-	for _, want := range []string{"doesn't recognise that API key", "Type smtp", "Enter a sender address"} {
+	for _, want := range []string{"doesn't recognise that API key", "Type smtp", "Enter a sender address", "Only account emails go out until you add it"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
@@ -67,7 +67,7 @@ func TestEmailKeyIsAskedAgainWhenWrong(t *testing.T) {
 }
 
 func TestEmailUnverifiedDomainWarns(t *testing.T) {
-	f := rerun(t, savedEnv, "y", "re_good", "a@pending.app", "n", "a@pending.app", "y")
+	f := rerun(t, savedEnv, "y", "re_good", "a@pending.app", "n", "a@pending.app", "y", "")
 	f.wantEmail(t, "LORT_EMAIL_FROM=a@pending.app\nLORT_RESEND_KEY=re_good\n")
 	if !strings.Contains(f.prompt.out.String(), "pending.app isn't verified") {
 		t.Error("no warning")
@@ -75,7 +75,7 @@ func TestEmailUnverifiedDomainWarns(t *testing.T) {
 }
 
 func TestEmailWithoutANetwork(t *testing.T) {
-	f := newFixture(t, answers("", "y", "re_any", "y", "", ""))
+	f := newFixture(t, answers("", "y", "re_any", "y", "", "", ""))
 	f.setEnv(savedEnv)
 	f.admin.state = AdminExists
 	f.mail.err = errors.New("no such host")
@@ -89,22 +89,22 @@ func TestEmailWithoutANetwork(t *testing.T) {
 }
 
 func TestEmailWithSMTP(t *testing.T) {
-	f := rerun(t, savedEnv, "y", "re_wrong", "smtp", "https://mail.example.com", "mail.example.com", "no", "", "me", "", "hunter2", "updates@example.com")
-	f.wantEmail(t, "LORT_EMAIL_FROM=updates@example.com\nLORT_SMTP_HOST=mail.example.com\nLORT_SMTP_PORT=587\nLORT_SMTP_USERNAME=me\nLORT_SMTP_PASSWORD=hunter2\n")
+	f := rerun(t, savedEnv, "y", "re_wrong", "smtp", "https://mail.example.com", "mail.example.com", "no", "", "me", "", "hunter2", "updates@example.com", "Driftnote, 1 Main Street, Vienna")
+	f.wantEmail(t, "LORT_EMAIL_FROM=updates@example.com\nLORT_SMTP_HOST=mail.example.com\nLORT_SMTP_PORT=587\nLORT_SMTP_USERNAME=me\nLORT_SMTP_PASSWORD=hunter2\nLORT_POSTAL_ADDRESS=Driftnote, 1 Main Street, Vienna\n")
 
-	f = rerun(t, savedEnv, "y", "smtp", "mail.example.com", "2525", "", "")
+	f = rerun(t, savedEnv, "y", "smtp", "mail.example.com", "2525", "", "", "")
 	f.wantEmail(t, "LORT_EMAIL_FROM=updates@feedback.driftnote.app\nLORT_SMTP_HOST=mail.example.com\nLORT_SMTP_PORT=2525\n")
 }
 
 func TestEmailOnARerun(t *testing.T) {
-	const smtp = "LORT_EMAIL_FROM=old@example.com\nLORT_SMTP_HOST=mail.example.com\nLORT_SMTP_PORT=587\n"
+	const smtp = "LORT_EMAIL_FROM=old@example.com\nLORT_SMTP_HOST=mail.example.com\nLORT_SMTP_PORT=587\nLORT_POSTAL_ADDRESS=Old, 2 Side Street\n"
 	f := rerun(t, savedEnv+smtp, "")
 	f.wantEmail(t, smtp)
 	if !strings.Contains(f.prompt.out.String(), "Keep sending emails from old@example.com?") {
 		t.Errorf("transcript:\n%s", f.prompt.out.String())
 	}
 	rerun(t, savedEnv+smtp, "n", "").wantEmail(t, "")
-	rerun(t, savedEnv+smtp, "n", "y", "re_good", "").wantEmail(t, "LORT_EMAIL_FROM=updates@driftnote.app\nLORT_RESEND_KEY=re_good\n")
+	rerun(t, savedEnv+smtp, "n", "y", "re_good", "", "").wantEmail(t, "LORT_EMAIL_FROM=updates@driftnote.app\nLORT_RESEND_KEY=re_good\n")
 }
 
 func TestInputEndingInTheEmailStepChangesNothing(t *testing.T) {

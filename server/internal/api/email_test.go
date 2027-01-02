@@ -23,7 +23,8 @@ import (
 func (f *fixture) emailOn(t *testing.T) *testutil.SMTP {
 	t.Helper()
 	sink := testutil.NewSMTP(t)
-	if _, err := f.mail.Save(t.Context(), mail.Input{Provider: "smtp", From: "updates@f.example", Host: "127.0.0.1", Port: sink.Port}); err != nil {
+	if _, err := f.mail.Save(t.Context(), mail.Input{Provider: "smtp", From: "updates@f.example", Host: "127.0.0.1", Port: sink.Port,
+		PostalAddress: "F Ltd, 1 Main Street"}); err != nil {
 		t.Fatal(err)
 	}
 	return sink
@@ -278,7 +279,7 @@ func TestEmailSettingsLifecycle(t *testing.T) {
 	sink.Auth, sink.User, sink.Pass = "PLAIN", "me", "hunter2"
 	put := func(password string) (int, string) {
 		return f.call(t, "PUT", "/api/lort/email", auth, fmt.Sprintf(
-			`{"provider":"smtp","from":"updates@f.example","host":"127.0.0.1","port":%d,"username":"me","secret":%q}`, sink.Port, password))
+			`{"provider":"smtp","from":"updates@f.example","host":"127.0.0.1","port":%d,"username":"me","secret":%q,"postalAddress":"F Ltd\n1 Main Street"}`, sink.Port, password))
 	}
 	s, b := put("wrong")
 	if s != 400 || !strings.Contains(b, "The mail server didn't accept that username and password.") || strings.Contains(b, "SECRET-PROVIDER-TEXT") {
@@ -287,7 +288,7 @@ func TestEmailSettingsLifecycle(t *testing.T) {
 	if !strings.Contains(logged.String(), "SECRET-PROVIDER-TEXT") {
 		t.Error("the provider's reply isn't in the log")
 	}
-	if s, b = put("hunter2"); s != 200 || !strings.Contains(b, `"on":true`) || strings.Contains(b, "hunter2") {
+	if s, b = put("hunter2"); s != 200 || !strings.Contains(b, `"on":true`) || !strings.Contains(b, `"postalAddress":"F Ltd\n1 Main Street"`) || strings.Contains(b, "hunter2") {
 		t.Fatalf("save = %d %s", s, b)
 	}
 	if _, b = f.call(t, "GET", "/api/lort/config", "", ""); !strings.Contains(b, `"email":true`) {

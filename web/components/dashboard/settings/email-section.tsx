@@ -28,6 +28,11 @@ export function sendingProblem(s: EmailStatus): string | null {
   return null
 }
 
+/** Set up before Lort asked for an address, or from .env without one: only account emails go out. */
+export function addressLine(s: EmailStatus): string | null {
+  return s.postalAddress ? null : "News and changelog emails wait until you add your postal address. Choose Change to add it."
+}
+
 /** While only the emails kept for accounts are left of the provider's day. That's no failure. */
 export function heldLine(s: EmailStatus): string | null {
   if (s.paused !== "reserve" || !s.resumesAt) return null
@@ -37,7 +42,7 @@ export function heldLine(s: EmailStatus): string | null {
 
 /** Notifications that never went out because the provider's limit held them for too long. */
 export function expiredLine(s: EmailStatus): string | null {
-  if (s.expired === 0) return null
+  if (s.expired === 0 || !s.postalAddress) return null
   const emails = s.expired === 1 ? "1 email couldn't go out within 14 days and was" : `${s.expired} emails couldn't go out within 14 days and were`
   return `${emails} dropped. A bigger plan at your provider sends more a day.`
 }
@@ -75,7 +80,7 @@ export function EmailSection() {
 
 function EmailRow({ status: s, onSetUp }: { status: EmailStatus; onSetUp: () => void }) {
   const held = s.on ? heldLine(s) : null
-  const problems = s.on ? [sendingProblem(s), expiredLine(s)].filter((p) => p !== null) : []
+  const problems = s.on ? [addressLine(s), sendingProblem(s), expiredLine(s)].filter((p) => p !== null) : []
   const subscribers = `${s.subscribers} verified ${s.subscribers === 1 ? "subscriber" : "subscribers"}`
   return (
     <>

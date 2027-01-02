@@ -5,7 +5,7 @@ import { ClientResponseError } from "pocketbase"
 import { toast } from "sonner"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { EmailBanner } from "@/components/dashboard/email-banner"
-import { EmailSection, expiredLine, heldLine, sendingProblem } from "@/components/dashboard/settings/email-section"
+import { addressLine, EmailSection, expiredLine, heldLine, sendingProblem } from "@/components/dashboard/settings/email-section"
 import { TeamSection } from "@/components/dashboard/settings/team-section"
 import type { EmailStatus } from "@/lib/api"
 import { DEFAULT_CONFIG } from "@/lib/config"
@@ -22,10 +22,11 @@ vi.mock("@/app/providers", () => ({ useConfig: () => ({ ...DEFAULT_CONFIG, featu
 
 const off: EmailStatus = {
   on: false, provider: "resend", from: "", suggestedFrom: "updates@feedback.driftnote.app", host: "", port: 0, username: "",
-  hasSecret: false, waiting: 0, paused: "", failedLastHour: 0, broken: false, subscribers: 0, resumesAt: null, expired: 0,
+  hasSecret: false, waiting: 0, paused: "", failedLastHour: 0, broken: false, subscribers: 0, resumesAt: null, expired: 0, postalAddress: "",
 }
 const on: EmailStatus = {
   ...off, on: true, provider: "smtp", from: "updates@driftnote.app", host: "mail.driftnote.app", port: 587, username: "me", hasSecret: true, subscribers: 412,
+  postalAddress: "Driftnote GmbH\n1 Main Street",
 }
 
 const show = (ui: React.ReactNode) =>
@@ -56,9 +57,11 @@ describe("Settings → Email", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Save" }))
     expect(await screen.findByText("Paste your Resend API key.")).toBeInTheDocument()
+    expect(screen.getByText("Enter your name or business name and your postal address.")).toBeInTheDocument()
     expect(api.saveEmail).not.toHaveBeenCalled()
 
     await userEvent.type(screen.getByLabelText("Resend API key"), "re_wrong")
+    await userEvent.type(screen.getByLabelText("Your name and postal address"), "Driftnote GmbH{Enter}1 Main Street{Enter}")
     api.saveEmail.mockRejectedValueOnce(
       new ClientResponseError({ status: 400, response: { message: "Resend doesn't recognise that API key. Copy it again from Resend.", data: {} } })
     )
@@ -69,6 +72,7 @@ describe("Settings → Email", () => {
     api.saveEmail.mockReturnValueOnce(new Promise((r) => (finish = r)))
     await userEvent.click(screen.getByRole("button", { name: "Save" }))
     expect(screen.getByRole("button", { name: "Checking the connection…" })).toHaveAttribute("aria-disabled", "true")
+    expect(api.saveEmail).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ postalAddress: "Driftnote GmbH\n1 Main Street" }))
     finish({ ...on, provider: "resend", from: "updates@feedback.driftnote.app" })
     await waitFor(() => expect(toast).toHaveBeenCalledWith("Email is on."))
     expect(refresh).toHaveBeenCalled()
@@ -142,6 +146,17 @@ describe("Settings → Email", () => {
     show(<EmailSection />)
     const line = await screen.findByText(/^12 emails couldn't go out within 14 days and were dropped\./)
     expect(line.querySelector("svg")).not.toBeNull()
+  })
+
+  it("asks for the postal address when a board has none", async () => {
+    expect(addressLine(on)).toBeNull()
+    expect(expiredLine({ ...on, postalAddress: "", expired: 3 })).toBeNull()
+    api.emailStatus.mockResolvedValue({ ...on, postalAddress: "", paused: "address", waiting: 2 })
+    show(<EmailSection />)
+    const line = await screen.findByText("News and changelog emails wait until you add your postal address. Choose Change to add it.")
+    expect(line.querySelector("svg")).not.toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: "Change" }))
+    expect(await screen.findByLabelText("Your name and postal address")).toHaveValue("")
   })
 
   it("says what's wrong with sending", () => {

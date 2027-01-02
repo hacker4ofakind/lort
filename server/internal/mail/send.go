@@ -373,7 +373,7 @@ func (s *Service) brand() (brand, error) {
 	if err != nil {
 		return brand{}, err
 	}
-	b := brand{AppName: s.appName(), Board: s.baseURL, Color: r.GetString("primaryColor")}
+	b := brand{AppName: s.appName(), Board: s.baseURL, Color: r.GetString("primaryColor"), Postal: r.GetString("postalAddress")}
 	// Mail apps don't show SVG, and Outlook doesn't show WebP.
 	if f := r.GetString("logo"); strings.HasSuffix(strings.ToLower(f), ".png") {
 		b.Logo = s.baseURL + "/api/files/settings/" + r.Id + "/" + f

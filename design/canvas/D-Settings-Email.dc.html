@@ -56,7 +56,7 @@ a{color:inherit;text-decoration:none}
 .fld:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 </style>
 </helmet>
-<div data-theme="dark" style="min-height: 2400px; background: var(--ground); color: var(--ink); font-family: var(--font-sans); padding: 40px; box-sizing: border-box; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; gap: 40px">
+<div data-theme="dark" style="min-height: 2800px; background: var(--ground); color: var(--ink); font-family: var(--font-sans); padding: 40px; box-sizing: border-box; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; gap: 40px">
   <div class="state" style="grid-column: 1 / -1"><span class="cap">1 · On every dashboard page, after 5 failures in an hour or one lasting failure</span>
     <div role="status" style="display: flex; align-items: center; gap: 10px; background: var(--surface-2); border-bottom: 1px solid var(--border); padding: 10px 40px; font-size: 14px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--danger-text)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 9v4M10.4 3.6L2.3 17a1.9 1.9 0 0 0 1.6 3h16.2a1.9 1.9 0 0 0 1.6-3L13.6 3.6a1.9 1.9 0 0 0-3.2 0zM12 16h.01"></path></svg><span style="flex: 1">Emails aren’t going out. Check your email settings.</span><a href="#" style="color: var(--primary-text); font-weight: 600; text-decoration: underline; text-underline-offset: 3px">Open email settings</a></div>
   </div>
@@ -87,15 +87,19 @@ a{color:inherit;text-decoration:none}
     <section class="dlg">
       <div><h2>Set up email</h2><p>Lort sends emails in your app’s name, through your own account.</p></div>
       <div><span class="lab">Send through</span><div style="display: inline-flex; padding: 4px; border-radius: 999px; background: var(--ground); border: 1px solid var(--border); box-shadow: var(--shadow-inset-sm)"><button class="tab" aria-pressed="true" aria-selected="true">Resend</button><button class="tab" aria-pressed="false" aria-selected="false">Other SMTP</button></div></div>
-      <ol><li>Create a free account at <a href="https://resend.com" style="color: var(--primary-text); font-weight: 600; text-decoration: underline">resend.com</a>.</li><li>Add your domain under Domains.</li><li>Add the DNS records it shows and wait until it says Verified.</li><li>Create an API key and paste it here.</li></ol>
-      <div><label class="lab" for="se-k">Resend API key</label><input id="se-k" class="fld" type="password" value="" placeholder=""></div><div><label class="lab" for="se-f">Send emails from</label><input id="se-f" class="fld" type="text" value="updates@driftnote.app" placeholder=""></div>
+      <ol><li>Create a free account at <a href="https://resend.com" style="color: var(--primary-text); font-weight: 600; text-decoration: underline">resend.com</a>.</li><li>Add your domain under Domains.</li><li>Add the DNS records it shows and wait until it says Verified.</li><li>If your domain has no DMARC record yet, add one: a TXT record named <code style="font-family: var(--font-mono); font-size: 13px">_dmarc</code> with the value <code style="font-family: var(--font-mono); font-size: 13px">v=DMARC1; p=none</code>.</li><li>Create an API key and paste it here.</li></ol>
+      <div><label class="lab" for="se-k">Resend API key</label><input id="se-k" class="fld" type="password" value="" placeholder=""></div><div><label class="lab" for="se-f">Send emails from</label><input id="se-f" class="fld" type="text" value="updates@driftnote.app" placeholder=""></div><div><label class="lab" for="se-a">Your name and postal address</label><textarea id="se-a" class="fld" rows="3" aria-describedby="se-a-d" style="height: auto; padding: 12px 16px; border-radius: 14px; line-height: 22px; white-space: pre-wrap">Driftnote GmbH
+1 Main Street
+1010 Vienna, Austria</textarea><p id="se-a-d" style="margin: 8px 0 0; font-size: 13px; line-height: 18px; color: var(--muted)">Shown at the end of news and changelog emails, as anti-spam laws require. Everyone who gets one can see it.</p></div>
       <div style="display: flex; align-items: center; gap: 8px"><span style="flex: 1"></span><x-import component-from-global-scope="Lort.Button" variant="ghost" >Cancel</x-import><x-import component-from-global-scope="Lort.Button" variant="primary" >Save</x-import></div>
     </section>
   </div>
   <div class="state"><span class="cap">6 · Change, other SMTP, a saved password</span>
     <section class="dlg">
       <div><h2>Change how email is sent</h2><p>Lort sends emails in your app’s name, through your own account.</p></div>
-      <div><span class="lab">Send through</span><div style="display: inline-flex; padding: 4px; border-radius: 999px; background: var(--ground); border: 1px solid var(--border); box-shadow: var(--shadow-inset-sm)"><button class="tab" aria-pressed="false" aria-selected="false">Resend</button><button class="tab" aria-pressed="true" aria-selected="true">Other SMTP</button></div></div><div style="display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 12px"><div><label class="lab" for="se-h">Host</label><input id="se-h" class="fld" type="text" value="smtp.driftnote.app" placeholder=""></div><div><label class="lab" for="se-p">Port</label><input id="se-p" class="fld" type="text" value="587" placeholder=""></div></div><div><label class="lab" for="se-u">Username (leave empty if it needs none)</label><input id="se-u" class="fld" type="text" value="updates" placeholder=""></div><div><label class="lab" for="se-w">Password</label><input id="se-w" class="fld" type="password" value="" placeholder="Saved. Leave empty to keep it."></div><div><label class="lab" for="se-f2">Send emails from</label><input id="se-f2" class="fld" type="text" value="updates@driftnote.app" placeholder=""></div>
+      <div><span class="lab">Send through</span><div style="display: inline-flex; padding: 4px; border-radius: 999px; background: var(--ground); border: 1px solid var(--border); box-shadow: var(--shadow-inset-sm)"><button class="tab" aria-pressed="false" aria-selected="false">Resend</button><button class="tab" aria-pressed="true" aria-selected="true">Other SMTP</button></div></div><p style="margin: 0; font-size: 14px; line-height: 22px">Your domain needs the SPF and DKIM records your mail provider gives you. If your domain has no DMARC record yet, add one: a TXT record named <code style="font-family: var(--font-mono); font-size: 13px">_dmarc</code> with the value <code style="font-family: var(--font-mono); font-size: 13px">v=DMARC1; p=none</code>.</p><div style="display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 12px"><div><label class="lab" for="se-h">Host</label><input id="se-h" class="fld" type="text" value="smtp.driftnote.app" placeholder=""></div><div><label class="lab" for="se-p">Port</label><input id="se-p" class="fld" type="text" value="587" placeholder=""></div></div><div><label class="lab" for="se-u">Username (leave empty if it needs none)</label><input id="se-u" class="fld" type="text" value="updates" placeholder=""></div><div><label class="lab" for="se-w">Password</label><input id="se-w" class="fld" type="password" value="" placeholder="Saved. Leave empty to keep it."></div><div><label class="lab" for="se-f2">Send emails from</label><input id="se-f2" class="fld" type="text" value="updates@driftnote.app" placeholder=""></div><div><label class="lab" for="se-a2">Your name and postal address</label><textarea id="se-a2" class="fld" rows="3" aria-describedby="se-a2-d" style="height: auto; padding: 12px 16px; border-radius: 14px; line-height: 22px; white-space: pre-wrap">Driftnote GmbH
+1 Main Street
+1010 Vienna, Austria</textarea><p id="se-a2-d" style="margin: 8px 0 0; font-size: 13px; line-height: 18px; color: var(--muted)">Shown at the end of news and changelog emails, as anti-spam laws require. Everyone who gets one can see it.</p></div>
       <div style="display: flex; align-items: center; gap: 8px"><x-import component-from-global-scope="Lort.Button" variant="danger" >Turn off email</x-import><span style="flex: 1"></span><x-import component-from-global-scope="Lort.Button" variant="ghost" >Cancel</x-import><x-import component-from-global-scope="Lort.Button" variant="primary" >Save</x-import></div>
     </section>
   </div>
@@ -136,6 +140,14 @@ a{color:inherit;text-decoration:none}
       <p style="display: flex; align-items: center; gap: 10px; margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--danger-text)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 9v4M10.4 3.6L2.3 17a1.9 1.9 0 0 0 1.6 3h16.2a1.9 1.9 0 0 0 1.6-3L13.6 3.6a1.9 1.9 0 0 0-3.2 0zM12 16h.01"></path></svg>140 emails couldn’t go out within 14 days and were dropped. A bigger plan at your provider sends more a day.</p>
     </section>
   </div>
+  <div class="state"><span class="cap">13 · No postal address yet (set up before Lort asked for one)</span>
+    <section class="sec">
+      <h2>Email</h2>
+      <p class="lede">Account confirmations, password resets, “it shipped” emails, changelog emails and replies from your team.</p>
+      <div class="row" style="flex-wrap: wrap"><div class="row-main" style="flex: 1 1 224px"><b>Connected through Resend</b><span>Sending as updates@driftnote.app · 412 verified subscribers</span></div><div style="display: flex; gap: 8px"><x-import component-from-global-scope="Lort.Button" variant="secondary" size="sm">Send a test email</x-import><x-import component-from-global-scope="Lort.Button" variant="ghost" size="sm">Change</x-import></div></div>
+      <p style="display: flex; align-items: center; gap: 10px; margin: 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--danger-text)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 9v4M10.4 3.6L2.3 17a1.9 1.9 0 0 0 1.6 3h16.2a1.9 1.9 0 0 0 1.6-3L13.6 3.6a1.9 1.9 0 0 0-3.2 0zM12 16h.01"></path></svg>News and changelog emails wait until you add your postal address. Choose Change to add it.</p>
+    </section>
+  </div>
   <div class="state" style="max-width: 343px"><span class="cap">12 · On a phone: boards, a team row, and the buttons of 6</span>
     <section class="sec">
       <h2>Boards</h2>
@@ -151,7 +163,7 @@ a{color:inherit;text-decoration:none}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2400}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2800}}'>
 class Component extends DCLogic {
   renderVals() { return {}; }
 }

@@ -132,9 +132,10 @@ export interface EmailStatus {
   username: string
   hasSecret: boolean
   waiting: number
-  paused: "" | "limit" | "reserve"
+  paused: "" | "limit" | "reserve" | "address"
   failedLastHour: number
   broken: boolean // an email failed for good and none has gone out since
+  postalAddress: string // notifications wait while it is empty
   subscribers: number // who gets the changelog by email
   resumesAt: string | null // with "reserve": when notifications go on
   expired: number // notifications that waited too long and were dropped, in the last 7 days
@@ -148,6 +149,7 @@ export interface EmailInput {
   host: string
   port: number
   username: string
+  postalAddress: string // the sender's name and address, in lines
 }
 
 const json = (body: unknown) => ({ method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } })

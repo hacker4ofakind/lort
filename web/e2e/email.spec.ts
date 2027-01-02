@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test"
-import { ADMIN, clearMail, expectAccessible, expectNoSidewaysScroll, linkIn, mailFor, setEmail, setMailMode, signInAdmin, testEmail, unique } from "./helpers"
+import { ADMIN, clearMail, expectAccessible, expectNoSidewaysScroll, linkIn, mailFor, POSTAL, setEmail, setMailMode, signInAdmin, testEmail, unique } from "./helpers"
 
 // Email is on for this file only: the other specs sign people up and expect no inbox step.
 test.beforeAll(async ({ request }) => {
@@ -186,6 +186,13 @@ test("the settings: wrong details, a test email, and off and on again", async ({
   await expect(dialog.getByText("Couldn't reach the mail server. Check the host and port.")).toBeVisible({ timeout: 15_000 })
   await expectAccessible(page)
   await dialog.getByLabel("Port").fill("2525")
+  const address = dialog.getByLabel("Your name and postal address")
+  await expect(address).toHaveValue(POSTAL)
+  await address.fill("")
+  await dialog.getByRole("button", { name: "Save" }).click()
+  await expect(dialog.getByText("Enter your name or business name and your postal address.")).toBeVisible()
+  await expectAccessible(page)
+  await address.fill(POSTAL)
   await dialog.getByRole("button", { name: "Save" }).click()
   await expect(page.getByText("Email is on.")).toBeVisible()
   await expect(dialog).toBeHidden()

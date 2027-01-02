@@ -79,6 +79,8 @@ var (
 	errNeedKey      = refusal.New("Enter your Resend API key.")
 	errNeedPassword = refusal.New("Enter the password for this mail server.")
 	errNeedHost     = refusal.New("Enter your mail server's address and port.")
+	errNeedAddress  = refusal.New("Enter your name or business name and your postal address.")
+	errLongAddress  = refusal.New("Keep the postal address under 300 characters.")
 	errProvider     = refusal.New("Pick Resend or another mail server.")
 )
 

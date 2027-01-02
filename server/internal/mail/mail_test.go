@@ -26,7 +26,10 @@ import (
 	"github.com/hacker4ofakind/lort/server/internal/testutil"
 )
 
-const board = "https://feedback.driftnote.app"
+const (
+	board  = "https://feedback.driftnote.app"
+	postal = "Driftnote GmbH\n1 Main Street\n1010 Vienna, Austria"
+)
 
 type fixture struct {
 	app  core.App
@@ -64,7 +67,7 @@ func (f *fixture) set(t *testing.T, key string, v any) {
 }
 
 func (f *fixture) input() Input {
-	return Input{Provider: "smtp", From: "updates@driftnote.app", Host: "127.0.0.1", Port: f.sink.Port}
+	return Input{Provider: "smtp", From: "updates@driftnote.app", Host: "127.0.0.1", Port: f.sink.Port, PostalAddress: postal}
 }
 
 func (f *fixture) turnOn(t *testing.T) *fixture {
@@ -727,13 +730,16 @@ func TestSeedFromEnv(t *testing.T) {
 	if err := f.s.SeedFromEnv(config.Email{}); err != nil || f.setting(t).GetBool("emailConfigured") {
 		t.Errorf("no email lines: %v", err)
 	}
-	seed := config.Email{From: "updates@example.com", ResendKey: "re_1"}
+	seed := config.Email{From: "updates@example.com", ResendKey: "re_1", PostalAddress: "Driftnote, 1 Main Street, Vienna"}
 	if err := f.s.SeedFromEnv(seed); err != nil {
 		t.Fatal(err)
 	}
 	c := f.s.current.Load()
 	if !f.s.On() || c.host != ResendHost || c.port != ResendPort || c.username != "resend" || c.password != "re_1" {
 		t.Errorf("seeded %+v", c)
+	}
+	if got := f.setting(t).GetString("postalAddress"); got != seed.PostalAddress {
+		t.Errorf("seeded the address %q", got)
 	}
 	if err := f.s.TurnOff(); err != nil {
 		t.Fatal(err)
@@ -819,7 +825,7 @@ func TestSaveWithResend(t *testing.T) {
 	resend(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"data":[{"id":"1","name":"driftnote.app","status":"verified"}]}`)
 	})
-	in := Input{Provider: "resend", From: "updates@other.app", Secret: "re_1"}
+	in := Input{Provider: "resend", From: "updates@other.app", Secret: "re_1", PostalAddress: postal}
 	if _, err := f.s.Save(t.Context(), in); err == nil || err.Error() != "other.app isn't verified in Resend yet. Add its DNS records there, then try again." {
 		t.Errorf("unverified domain: %v", err)
 	}

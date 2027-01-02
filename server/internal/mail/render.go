@@ -42,7 +42,11 @@ type brand struct {
 	Board   string // the board's address
 	Logo    string // a PNG's address, or "" for the app name as text
 	Color   string // #rrggbb
+	Postal  string // the sender's name and postal address, in lines
 }
+
+// PostalLines is the postal address for the foot of a notification.
+func (b brand) PostalLines() []string { return strings.Split(b.Postal, "\n") }
 
 // BoardName is what every email calls its sender. The app's name alone reads as the app itself
 // writing, when the account and the link are the feedback board's.

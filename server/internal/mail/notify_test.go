@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -125,13 +126,13 @@ func TestTheNotifications(t *testing.T) {
 		u, _ := w.app.FindRecordById("users", c.p.User)
 		token := u.GetString("unsubscribeToken")
 		stop, all := board+"/unsubscribe?token="+token+"&kind="+string(c.stop), board+"/unsubscribe?token="+token+"&kind=all"
-		for _, s := range append(c.has, c.button+": "+board+c.link, "Stop these emails: "+stop, "Stop all emails: "+all) {
-			if !strings.Contains(m.Text, s) {
+		for _, s := range append(c.has, c.button+": "+board+c.link, "Unsubscribe from these emails: "+stop, "Unsubscribe from all emails: "+all, postal) {
+			if !strings.Contains(strings.ReplaceAll(m.Text, "\r\n", "\n"), s) {
 				t.Errorf("%s: no %q in the text:\n%s", c.name, s, m.Text)
 			}
 		}
 		html := strings.NewReplacer("&#39;", "'", "&amp;", "&").Replace(m.HTML)
-		for _, s := range append(c.has, `href="`+board+c.link+`"`, `href="`+stop+`"`, `href="`+all+`"`, ">"+c.button+"<") {
+		for _, s := range append(c.has, `href="`+board+c.link+`"`, `href="`+stop+`"`, `href="`+all+`"`, ">"+c.button+"<", strings.ReplaceAll(postal, "\n", "<br>")) {
 			if !strings.Contains(html, s) {
 				t.Errorf("%s: no %q in the HTML:\n%s", c.name, s, m.HTML)
 			}
@@ -157,7 +158,7 @@ func TestTheNotifications(t *testing.T) {
 	w.verify(t, w.person(t, "new@example.com"))
 	w.q.RunDue()
 	mails := w.sink.Mails()
-	if m := mails[len(mails)-1]; m.Header.Get("List-Unsubscribe") != "" || strings.Contains(strings.ToLower(m.Text+m.HTML), "unsubscribe") || strings.Contains(m.Text, "Stop ") {
+	if m := mails[len(mails)-1]; m.Header.Get("List-Unsubscribe") != "" || strings.Contains(strings.ToLower(m.Text+m.HTML), "unsubscribe") || strings.Contains(m.Text+m.HTML, "1 Main Street") {
 		t.Errorf("an account email can be unsubscribed from:\n%s", m.Text)
 	}
 }
@@ -205,7 +206,7 @@ func TestALongPostSendsItsExcerpt(t *testing.T) {
 	w := newWorld(t)
 	w.update(t, w.post, dbx.Params{"body": strings.Repeat("word ", 20000), "excerpt": "The short of it"})
 	m := w.send(t, kindChangelog, payload{User: w.ben.Id, Post: w.post.Id})
-	if len(m.HTML) > maxHTML || !strings.Contains(m.HTML, "The short of it") || !strings.Contains(m.HTML, "Stop these emails") || strings.Contains(m.HTML, "word word") || strings.Contains(m.Text, "word word") {
+	if len(m.HTML) > maxHTML || !strings.Contains(m.HTML, "The short of it") || !strings.Contains(m.HTML, "Unsubscribe from these emails") || !strings.Contains(m.HTML, "1 Main Street") || strings.Contains(m.HTML, "word word") || strings.Contains(m.Text, "word word") {
 		t.Errorf("%d bytes of HTML:\n%.2000s", len(m.HTML), m.HTML)
 	}
 }
@@ -345,5 +346,48 @@ func TestDeadAddressesDontRaiseTheAlarm(t *testing.T) {
 		if st, err := w.s.Status(); err != nil || st.Broken || st.FailedLastHour != 0 {
 			t.Errorf("%s: %+v, %v", reply, st, err)
 		}
+	}
+}
+
+// A board set up before the address was asked for keeps its notifications until there is one.
+func TestNotificationsWaitForAPostalAddress(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.set(t, "postalAddress", "")
+	w.queue(t, kindShipped, payload{User: w.ana.Id, Requests: []string{w.req.Id}})
+	w.verify(t, w.person(t, "new@example.com"))
+	w.q.RunDue()
+	w.q.RunDue()
+	if m := w.sink.Mails(); len(m) != 1 || m[0].To != "new@example.com" {
+		t.Fatalf("sent %v, want only the account email", w.to(m))
+	}
+	if st, err := w.s.Status(); err != nil || st.Paused != holdForAddress || st.Waiting != 1 || st.PostalAddress != "" || st.Broken {
+		t.Errorf("status = %+v, %v", st, err)
+	}
+
+	in := w.input()
+	in.PostalAddress = " \r\n "
+	if _, err := w.s.Save(t.Context(), in); !errors.Is(err, errNeedAddress) {
+		t.Errorf("no address: %v", err)
+	}
+	in.PostalAddress = strings.Repeat("ü", maxPostalAddress+1)
+	if _, err := w.s.Save(t.Context(), in); !errors.Is(err, errLongAddress) {
+		t.Errorf("a long address: %v", err)
+	}
+	in.PostalAddress = "  Drift <b>&</b> Note \r\n\r\n1  Main\tStreet\n"
+	st, err := w.s.Save(t.Context(), in)
+	if err != nil || st.PostalAddress != "Drift <b>&</b> Note\n1 Main Street" {
+		t.Fatalf("saved %q, %v", st.PostalAddress, err)
+	}
+	w.q.RunDue()
+	m := w.sink.Mails()
+	if len(m) != 2 || !strings.Contains(m[1].HTML, "Drift &lt;b&gt;&amp;&lt;/b&gt; Note<br>1 Main Street") {
+		t.Fatalf("the waiting email: %v", w.to(m))
+	}
+	if err := w.s.TurnOff(); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := w.s.Status(); err != nil || st.On || st.PostalAddress == "" {
+		t.Errorf("turning email off lost the address: %+v, %v", st, err)
 	}
 }

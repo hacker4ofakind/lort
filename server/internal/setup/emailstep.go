@@ -24,7 +24,7 @@ func (resendCheck) CheckKey(ctx context.Context, key string) ([]mail.Domain, boo
 }
 
 // emailLines are every .env line the email step owns, in the order it writes them.
-var emailLines = []string{config.EmailFromEnv, config.ResendKeyEnv, config.SMTPHostEnv, config.SMTPPortEnv, config.SMTPUsernameEnv, config.SMTPPasswordEnv}
+var emailLines = []string{config.EmailFromEnv, config.ResendKeyEnv, config.SMTPHostEnv, config.SMTPPortEnv, config.SMTPUsernameEnv, config.SMTPPasswordEnv, config.PostalAddressEnv}
 
 // emailAnswer is what to do with .env's email lines: keep them as they are, or replace all of
 // them with these (none turns email off).
@@ -85,6 +85,9 @@ func askEmailSetup(ctx context.Context, h Host, saved envfile.File, host string,
 	if err != nil {
 		return emailAnswer{}, ended(err)
 	}
+	if lines[config.PostalAddressEnv], err = askPostalAddress(p); err != nil {
+		return emailAnswer{}, ended(err)
+	}
 	p.Say("")
 	return emailAnswer{lines: lines}, nil
 }
@@ -95,7 +98,8 @@ func askResend(ctx context.Context, h Host, host string) (map[string]string, err
 	p.Say("  1. Create a free account at https://resend.com.")
 	p.Say("  2. Add your domain under Domains.")
 	p.Say("  3. Add the DNS records it shows and wait until it says Verified.")
-	p.Say("  4. Create an API key and paste it here.")
+	p.Say("  4. If your domain has no DMARC record yet, add one: a TXT record named _dmarc with the value v=DMARC1; p=none")
+	p.Say("  5. Create an API key and paste it here.")
 	for {
 		key, err := p.AskSecret("Resend API key")
 		if err != nil {
@@ -158,7 +162,28 @@ func askSender(p Prompter, def string) (string, error) {
 	}
 }
 
+// askPostalAddress may be left empty: .env only starts email off, and Settings asks again.
+func askPostalAddress(p Prompter) (string, error) {
+	p.Say("News about ideas and changelog emails need your name or business name and a postal address at the end. Anti-spam laws such as CAN-SPAM require it. In the US, a registered PO box counts.")
+	for {
+		in, err := p.Ask("Name and postal address, on one line (leave empty to add it in Settings later)", "")
+		if err != nil {
+			return "", err
+		}
+		address, err := mail.CleanPostalAddress(in)
+		if err != nil {
+			p.Say("%v", err)
+			continue
+		}
+		if address == "" {
+			p.Say("Only account emails go out until you add it in Settings → Email.")
+		}
+		return address, nil
+	}
+}
+
 func askSMTP(p Prompter, host string) (map[string]string, error) {
+	p.Say("Your domain needs the SPF and DKIM records your mail provider gives you, and a DMARC record: a TXT record named _dmarc with the value v=DMARC1; p=none")
 	lines := map[string]string{}
 	for lines[config.SMTPHostEnv] == "" {
 		in, err := p.Ask("Mail server", "")

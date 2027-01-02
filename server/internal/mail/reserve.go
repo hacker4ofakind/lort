@@ -20,6 +20,7 @@ const (
 	minDayLimit    = 20                 // fewer emails than this in a day teach nothing
 	dayLimitLife   = 7 * 24 * time.Hour // then it is learned again, or a bigger plan would go unnoticed
 	holdForReserve = "reserve"
+	holdForAddress = "address"
 )
 
 func notification(kind string) bool {
@@ -97,8 +98,17 @@ func (s *Service) inDay(line int) (sent int, below time.Time, err error) {
 	return sent, t.Add(24*time.Hour + time.Millisecond), err
 }
 
-// hold keeps notifications waiting while only the reserve is left.
+// hold keeps notifications waiting while there is no postal address to put in them, which the law
+// asks of bulk email (CAN-SPAM, CASL), or while only the reserve is left. Saving the settings ends
+// either at once.
 func (s *Service) hold() error {
+	r, err := settingsRecord(s.app)
+	if err != nil {
+		return err
+	}
+	if r.GetString("postalAddress") == "" {
+		return jobs.Hold{Until: s.q.Now().Add(time.Hour), From: priorityReply, Reason: holdForAddress}
+	}
 	limit, err := s.dayLimit()
 	if err != nil || limit == 0 {
 		return err

@@ -66,9 +66,12 @@
 <tr>
 <td style="padding:20px 4px 0;font-size:13px;line-height:20px;color:#655b55;">
 {{- if .Reason}}
-{{.Reason}}<br><a href="{{.Stop}}" style="color:#655b55;">Stop these emails</a> &nbsp;·&nbsp; <a href="{{.StopAll}}" style="color:#655b55;">Stop all emails</a><br><br>
+{{.Reason}}<br><a href="{{.Stop}}" style="color:#655b55;">Unsubscribe from these emails</a> &nbsp;·&nbsp; <a href="{{.StopAll}}" style="color:#655b55;">Unsubscribe from all emails</a><br><br>
 {{- end}}
 Sent by the {{.BoardName}}. <a href="{{.Board}}" style="color:#655b55;">Go to the board</a>
+{{- if .Reason}}
+<br><br>{{range $i, $l := .PostalLines}}{{if $i}}<br>{{end}}{{$l}}{{end}}
+{{- end}}
 </td>
 </tr>
 </table>

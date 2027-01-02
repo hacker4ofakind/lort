@@ -11,8 +11,8 @@
 {{.Button}}: {{.Link}}
 
 {{.Reason}}
-Stop these emails: {{.Stop}}
-Stop all emails: {{.StopAll}}
+Unsubscribe from these emails: {{.Stop}}
+Unsubscribe from all emails: {{.StopAll}}
 {{else}}{{.Intro}}
 {{if .Link}}
 {{.Button}}: {{.Link}}
@@ -21,4 +21,6 @@ Stop all emails: {{.StopAll}}
 {{end}}{{end}}
 --
 {{.BoardName}}
-{{.Board}}
+{{.Board}}{{if .Reason}}
+
+{{.Postal}}{{end}}

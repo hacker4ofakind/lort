@@ -199,6 +199,8 @@ export async function seedPost(
 const SINK = "http://127.0.0.1:2526"
 const SINK_HOST = process.env.LORT_E2E_CONTAINER === "1" ? "host.docker.internal" : "127.0.0.1"
 
+export const POSTAL = "Driftnote GmbH\n1 Main Street\nVienna, Austria"
+
 export interface SunkMail {
   to: string
   subject: string
@@ -214,7 +216,7 @@ export async function setEmail(request: APIRequestContext, on: boolean) {
   const res = on
     ? await request.put(`${API}/api/lort/email`, {
         headers,
-        data: { provider: "smtp", from: "updates@example.test", host: SINK_HOST, port: 2525, username: "", secret: "" },
+        data: { provider: "smtp", from: "updates@example.test", host: SINK_HOST, port: 2525, username: "", secret: "", postalAddress: POSTAL },
       })
     : await request.delete(`${API}/api/lort/email`, { headers })
   expect(res.ok(), await res.text()).toBeTruthy()

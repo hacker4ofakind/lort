@@ -221,9 +221,9 @@ check "the board starts with the wizard's .env" wait_healthy "$port2"
 check "the wizard's admin signs in" test "$(sign_in "$port2" me@example.test 'pw one $x')" = 200
 rerun=$(printf '\n\n' | docker run --rm -i --entrypoint lort -v "$(hostpath "$work"):/work" -v "$id-wiz:/data" "$image" \
 	setup --workdir /work --ports-free=no --container-running=yes --os=linux 2>&1) || true
-email=$(printf '\ny\nsmtp\nmail.example.com\n\nme\nmail secret\nupdates@example.com\n' | docker run --rm -i --entrypoint lort -v "$(hostpath "$work"):/work" -v "$id-wiz:/data" "$image" \
+email=$(printf '\ny\nsmtp\nmail.example.com\n\nme\nmail secret\nupdates@example.com\nExample Ltd, 1 Main Street\n' | docker run --rm -i --entrypoint lort -v "$(hostpath "$work"):/work" -v "$id-wiz:/data" "$image" \
 	setup --workdir /work --ports-free=no --container-running=yes --os=linux 2>&1) || true
-check "the email step writes the sender and the mail server" test "$(grep -c '^LORT_SMTP_\|^LORT_EMAIL_FROM=updates@example.com$' "$work/.env")" = 5
+check "the email step writes the sender, the mail server and the postal address" test "$(grep -c '^LORT_SMTP_\|^LORT_EMAIL_FROM=updates@example.com$\|^LORT_POSTAL_ADDRESS=Example Ltd, 1 Main Street$' "$work/.env")" = 6
 check "and never shows the mail password" bash -c "! grep -qF 'mail secret' <<<\"\$1\"" _ "$email"
 check "a re-run with Lort running leaves its database alone" grep -q "left its database alone" <<<"$rerun"
 
